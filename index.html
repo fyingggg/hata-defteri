@@ -1073,18 +1073,24 @@
       '<button class="btn btn-secondary" id="importBtn">📥 Yedek Yükle</button>'+
       '</div>'+
       '<div class="backup-row" style="margin-top:0;">'+
+      '<button class="btn btn-secondary" id="shareBackupBtn">📨 Yedeği Gönder</button>'+
+      '</div>'+
+      '<div class="backup-row" style="margin-top:0;">'+
       '<button class="btn btn-secondary" id="photosExportBtn">📤 Fotoğrafları Telefona Kaydet</button>'+
       '</div>'+
       '<div class="backup-row" style="margin-top:0;">'+
       '<button class="btn btn-secondary" id="orphanScanBtn">🔧 Kayıp Fotoğraf Ara</button>'+
       '</div>'+
-      '<p class="backup-note">📦 Yedek Al: her şeyi (fotoğraflar + tekrar programı) tek dosyaya indirir — Dosyalar, iCloud ya da <b>Google Drive</b>\'a kaydet. Geri yükleme sadece bu dosyayla olur.<br>'+
-      '📤 Fotoğrafları Telefona Kaydet: soru fotoğraflarını 30\'arlı gruplarla Fotoğraflar\'a kaydeder (açılan ekranda <b>"Görüntüleri Kaydet"</b> seç). <b>Google Fotoğraflar</b> yedeklemen açıksa oradan buluta da yüklenir — ama bu sadece görsel kopyasıdır, tekrar programını içermez. 💛</p>';
+      '<p class="backup-note"><b>📦 Yedek Al:</b> her şeyi (tüm fotoğraflar + tekrar programı) tek dosyaya indirir — Dosyalar, iCloud ya da <b>Google Drive</b>\'a kaydet. Geri yükleme sadece bu dosyayla olur.<br>'+
+      '<b>📨 Yedeği Gönder:</b> aynı dosyayı paylaşım ekranıyla yollar (AirDrop, Mail, WhatsApp, Drive). <b>Cihaz değiştirirken bunu kullan</b> — tek dokunuşta hepsi gider.<br>'+
+      '<b>📤 Fotoğrafları Telefona Kaydet:</b> sadece resimleri, <b>30\'arlı gruplar</b> hâlinde Fotoğraflar\'a kaydeder (açılan ekranda <b>"Görüntüleri Kaydet"</b> seç). Hepsi bitene kadar <b>tekrar tekrar basmak gerekir</b> ve <b>tekrar programını içermez</b> — yedeğin yerine geçmez. 💛</p>';
     contentEl.appendChild(wrap);
     document.getElementById("exportBtn").addEventListener("click", exportBackup);
     document.getElementById("importBtn").addEventListener("click", ()=> importInput.click());
+    document.getElementById("shareBackupBtn").addEventListener("click", shareBackup);
     document.getElementById("photosExportBtn").addEventListener("click", photosExportClick);
     document.getElementById("orphanScanBtn").addEventListener("click", function(){ checkOrphans(true); });
+    updateBackupBtnLabels();
     updatePhotosBtnLabel();
   }
 
@@ -1645,33 +1651,124 @@
   });
 
   // ---------- backup / restore ----------
+  let preparedBackup = null;
+
+  function updateBackupBtnLabels(){
+    const n = INDEX.length;
+    const ex = document.getElementById("exportBtn");
+    if(ex){
+      ex.disabled = n === 0;
+      ex.textContent = n ? "📦 Yedek Al (" + n + ")" : "📦 Yedek Al";
+    }
+    const sh = document.getElementById("shareBackupBtn");
+    if(sh){
+      sh.disabled = n === 0;
+      if(preparedBackup) sh.textContent = "📨 Gönder — " + preparedBackup.total + " soruluk yedek hazır";
+      else sh.textContent = n ? "📨 Yedeği Gönder (" + n + " soru)" : "📨 Yedeği Gönder";
+    }
+  }
+
+  // Yedek dosyasini parca parca kur: yuzlerce fotografta bellek sismesin.
+  // TUM kayitlari alir - burada hicbir sayi siniri yoktur.
+  async function buildBackupPayload(onProgress){
+    const total = INDEX.length;
+    const parts = [
+      '{"app":"hata-defteri","version":1,"exportedAt":' + JSON.stringify(new Date().toISOString()) +
+      ',"count":' + total + ',"index":' + JSON.stringify(INDEX) + ',"photos":{'
+    ];
+    let first = true, withPhoto = 0;
+    for(let i = 0; i < total; i++){
+      const e = INDEX[i];
+      if(onProgress && (i % 5 === 0)) onProgress(i, total);
+      const p = await loadPhoto(e.id);
+      if(!p) continue;
+      parts.push((first ? "" : ",") + JSON.stringify(e.id) + ":" + JSON.stringify(p));
+      first = false;
+      withPhoto++;
+    }
+    parts.push("}}");
+    return {
+      blob: new Blob(parts, {type:"application/json"}),
+      name: "hata-defteri-yedek-" + todayStr() + ".json",
+      total: total,
+      withPhoto: withPhoto
+    };
+  }
+
+  function downloadBlob(blob, name){
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=> URL.revokeObjectURL(a.href), 5000);
+  }
+
   async function exportBackup(){
+    const btn = document.getElementById("exportBtn");
+    if(!INDEX.length){ showToast("Yedeklenecek soru yok"); return; }
     try{
-      // JSON'u tek dev metin yerine parça parça kur: yüzlerce fotoğrafta bellek şişmesin
-      const parts = [
-        '{"app":"hata-defteri","version":1,"exportedAt":' + JSON.stringify(new Date().toISOString()) +
-        ',"index":' + JSON.stringify(INDEX) + ',"photos":{'
-      ];
-      let first = true;
-      for(const e of INDEX){
-        const p = await loadPhoto(e.id);
-        if(!p) continue;
-        parts.push((first ? "" : ",") + JSON.stringify(e.id) + ":" + JSON.stringify(p));
-        first = false;
-      }
-      parts.push("}}");
-      const blob = new Blob(parts, {type:"application/json"});
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "hata-defteri-yedek-" + todayStr() + ".json";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(()=> URL.revokeObjectURL(a.href), 5000);
-      showToast("Yedek hazır — Dosyalar'a kaydet 📦");
+      if(btn) btn.disabled = true;
+      const pack = await buildBackupPayload(function(done, total){
+        if(btn) btn.textContent = "Hazırlanıyor... " + done + "/" + total;
+      });
+      downloadBlob(pack.blob, pack.name);
+      showToast(pack.total + " sorunun tamamı yedeklendi 📦");
     }catch(e){
       showToast("Yedek alınamadı");
     }
+    updateBackupBtnLabels();
+  }
+
+  async function shareBackup(){
+    const btn = document.getElementById("shareBackupBtn");
+    if(!INDEX.length){ showToast("Gönderilecek soru yok"); return; }
+    // hazirda bekleyen yedek varsa dogrudan paylas (kullanici dokunusuyla)
+    if(preparedBackup){
+      try{
+        await navigator.share({files:[preparedBackup.file], title:"Hata Defteri yedeği"});
+        showToast(preparedBackup.total + " sorunun tamamı gönderildi 💌");
+        preparedBackup = null;
+      }catch(err){
+        // vazgectiyse yedek hazir kalsin; gercek hata varsa cikis yolunu soyle
+        if(!(err && err.name === "AbortError")) showToast("Gönderilemedi — 📦 Yedek Al'ı dene");
+      }
+      updateBackupBtnLabels();
+      return;
+    }
+    let pack;
+    try{
+      if(btn) btn.disabled = true;
+      pack = await buildBackupPayload(function(done, total){
+        if(btn) btn.textContent = "Hazırlanıyor... " + done + "/" + total;
+      });
+    }catch(e){
+      showToast("Yedek hazırlanamadı");
+      updateBackupBtnLabels();
+      return;
+    }
+    let file = null;
+    try{ file = new File([pack.blob], pack.name, {type:"application/json"}); }catch(e){}
+    const canShare = file && navigator.share && navigator.canShare && navigator.canShare({files:[file]});
+    if(!canShare){
+      // paylasim desteklenmiyorsa dosyayi indirmeye dus - yedek yine de eksiksiz cikar
+      downloadBlob(pack.blob, pack.name);
+      showToast("Paylaşım yok — " + pack.total + " soru dosyaya indirildi 📦");
+      updateBackupBtnLabels();
+      return;
+    }
+    preparedBackup = {file: file, total: pack.total};
+    if(btn) btn.disabled = false;
+    try{
+      await navigator.share({files:[file], title:"Hata Defteri yedeği"});
+      showToast(pack.total + " sorunun tamamı gönderildi 💌");
+      preparedBackup = null;
+    }catch(err){
+      // iOS bazen hazirlik uzun surunce dokunusu saymaz; yedek hazir, ikinci dokunus aninda gonderir
+      if(!(err && err.name === "AbortError")) showToast("Tekrar bas — yedek hazır");
+    }
+    updateBackupBtnLabels();
   }
 
   async function importBackup(file){
@@ -1679,19 +1776,19 @@
       const text = await file.text();
       const data = JSON.parse(text);
       if(!data || !Array.isArray(data.index)) throw new Error("bad");
-      let count = 0;
+      let count = 0, photoCount = 0;
       for(const entry of data.index){
         if(!entry || !entry.id || !entry.due || !entry.done) continue;
         const existing = INDEX.find(e=>e.id===entry.id);
         if(existing) Object.assign(existing, entry);
         else INDEX.push(entry);
         const p = data.photos && data.photos[entry.id];
-        if(p) await savePhoto(entry.id, p);
+        if(p){ await savePhoto(entry.id, p); photoCount++; }
         count++;
       }
       migrateSubjects(); // eski formattan gelen yedeklerde ders alanını tamamla
       await saveIndex(INDEX);
-      showToast(count + " kayıt geri yüklendi ✓");
+      showToast(count + " kayıt · " + photoCount + " fotoğraf geri yüklendi ✓");
       render();
     }catch(e){
       showToast("Yedek dosyası okunamadı");
@@ -1728,8 +1825,8 @@
     if(!btn) return;
     const left = INDEX.length - photoExportPos;
     if(preparedFiles) btn.textContent = "📤 Kaydet — " + preparedFiles.length + " fotoğraf hazır";
-    else if(photoExportPos > 0 && left > 0) btn.textContent = "📤 Devam et — kalan " + left + " fotoğraf";
-    else btn.textContent = "📤 Fotoğrafları Telefona Kaydet";
+    else if(photoExportPos > 0 && left > 0) btn.textContent = "📤 Devam et — " + photoExportPos + "/" + INDEX.length + " bitti, kalan " + left;
+    else btn.textContent = INDEX.length ? "📤 Fotoğrafları Telefona Kaydet (" + INDEX.length + ")" : "📤 Fotoğrafları Telefona Kaydet";
     btn.disabled = INDEX.length === 0;
   }
   async function photosExportClick(){
@@ -1745,7 +1842,7 @@
         await navigator.share({files: preparedFiles});
         setPhotoExportPos(photoExportPos + preparedCount);
         preparedFiles = null; preparedCount = 0;
-        showToast(photoExportPos >= INDEX.length ? "Hepsi aktarıldı 🎉" : "Kaydedildi — kalanlar için tekrar bas");
+        showToast(photoExportPos >= INDEX.length ? "Hepsi aktarıldı 🎉" : photoExportPos + "/" + INDEX.length + " kaydedildi — kalan " + (INDEX.length - photoExportPos) + " için tekrar bas");
         if(photoExportPos >= INDEX.length) setPhotoExportPos(0);
       }catch(err){ /* vazgeçti: grup hazır kalsın */ }
       updatePhotosBtnLabel();
@@ -1777,7 +1874,7 @@
       await navigator.share({files: files});
       setPhotoExportPos(photoExportPos + preparedCount);
       preparedFiles = null; preparedCount = 0;
-      showToast(photoExportPos >= INDEX.length ? "Hepsi aktarıldı 🎉" : "Kaydedildi — kalanlar için tekrar bas");
+      showToast(photoExportPos >= INDEX.length ? "Hepsi aktarıldı 🎉" : photoExportPos + "/" + INDEX.length + " kaydedildi — kalan " + (INDEX.length - photoExportPos) + " için tekrar bas");
       if(photoExportPos >= INDEX.length) setPhotoExportPos(0);
     }catch(err){
       // iOS bazen hazırlık uzun sürünce dokunuş saymaz; grup hazır, ikinci dokunuş anında paylaşır
