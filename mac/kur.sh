@@ -138,6 +138,9 @@ fi
 
 # ---------------------------------------------------------------- 4) acilista otomatik baslasin
 mkdir -p "$HOME/Library/LaunchAgents"
+# uzaktan erisim daha once acildiysa ayari kaybetme
+ESKI_UZAK="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:HATA_UZAK' "$PLIST" 2>/dev/null || true)"
+ESKI_UZAK_URL="$(/usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:HATA_UZAK_URL' "$PLIST" 2>/dev/null || true)"
 launchctl unload "$PLIST" >/dev/null 2>&1 || true
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -163,6 +166,10 @@ cat > "$PLIST" <<EOF
 </dict>
 </plist>
 EOF
+if [ -n "$ESKI_UZAK" ]; then
+  /usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:HATA_UZAK string $ESKI_UZAK" "$PLIST" >/dev/null 2>&1
+  [ -n "$ESKI_UZAK_URL" ] && /usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:HATA_UZAK_URL string $ESKI_UZAK_URL" "$PLIST" >/dev/null 2>&1
+fi
 launchctl load "$PLIST" >/dev/null 2>&1
 yaz "  ✓ Sunucu kuruldu (Mac her acildiginda kendisi baslar)"
 
@@ -178,7 +185,7 @@ if [ "$HAZIR" != "1" ]; then
   exit 1
 fi
 
-ANAHTAR="$(curl -fsS "http://127.0.0.1:$PORT/api/ping" | sed -n 's/.*"anahtar":"\([^"]*\)".*/\1/p')"
+ANAHTAR="$(tr -d '[:space:]' < "$VERI/anahtar.txt" 2>/dev/null)"
 SORU="$(curl -fsS "http://127.0.0.1:$PORT/api/ping" | sed -n 's/.*"sayi":\([0-9]*\).*/\1/p')"
 
 baslik "✅ Hazir!"
@@ -197,5 +204,13 @@ yaz "                    http://$MDNS:$PORT/?k=$ANAHTAR"
 yaz ""
 yaz "  Anahtar: $ANAHTAR"
 yaz ""
+if [ -n "$ESKI_UZAK_URL" ]; then
+  yaz "  🌍 Uzaktan erisim ACIK — telefon her yerden su adresle baglanir:"
+  yaz "     $ESKI_UZAK_URL/?k=$ANAHTAR"
+else
+  yaz "  🌍 Telefon evden uzaktayken de (mobil veriyle) baglansin istersen:"
+  yaz "     mac/uzak-ac.command dosyasini calistir."
+fi
+yaz ""
 
-open "http://localhost:$PORT/" 2>/dev/null || true
+open "http://localhost:$PORT/$([ -n "$ESKI_UZAK" ] && printf '?k=%s' "$ANAHTAR")" 2>/dev/null || true

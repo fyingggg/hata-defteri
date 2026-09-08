@@ -1532,10 +1532,11 @@
         d.sayi + ' soru · ' + d.fotoSayisi + ' fotoğraf (' + baytStr(d.fotoBayt) + ')<br>'+
         'Klasör: <b>' + escapeHtml(d.klasor) + '</b>' +
         (d.sonYedek ? '<br>Son otomatik yedek: ' + escapeHtml(d.sonYedek) : '');
+      if(d.uzak) durum += '<br>🌍 <b>Uzaktan erişim açık</b> — telefon mobil veriyle de bağlanabilir.';
       if(d.adresler){
         const tel = d.adresler.filter(function(a){ return a.tur.indexOf("telefon") === 0; });
         if(tel.length && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(SRV.base)){
-          durum += '<br><br><b>📱 Telefonda bu adresi aç</b> (aynı Wi-Fi\'da):'+
+          durum += '<br><br><b>📱 Telefonda bu adresi aç</b>' + (d.uzak ? ' (ilk sıradaki her yerden çalışır)' : ' (aynı Wi-Fi\'da)') + ':'+
             tel.map(function(a){ return '<span class="kod">' + escapeHtml(a.url) + '</span>'; }).join("") +
             '<button class="btn btn-secondary" id="srvKopyaBtn" style="width:100%;">🔗 Bağlantıyı kopyala</button>';
         }

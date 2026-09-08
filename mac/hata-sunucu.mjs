@@ -28,6 +28,11 @@ const APP_DIR = path.resolve(HERE, "..");                 // index.html'in durdu
 const DATA = process.env.HATA_DATA || path.join(os.homedir(), "HataDefteri");
 const PORT = parseInt(process.env.HATA_PORT || "8787", 10);
 const PORT_TLS = parseInt(process.env.HATA_PORT_TLS || "8788", 10);
+// UZAK: sunucu internete acik (Tailscale Funnel). Bu durumda "ayni makineden geliyor"
+// muafiyeti KALKAR — istek nereden gelirse gelsin anahtar sart. Funnel trafigi de
+// Mac'e 127.0.0.1 uzerinden dustugu icin IP'ye guvenmek yanlis olurdu.
+const UZAK = process.env.HATA_UZAK === "1";
+const UZAK_URL = process.env.HATA_UZAK_URL || "";
 
 const F = {
   index:   path.join(DATA, "sorular.json"),
@@ -57,7 +62,7 @@ function anahtarOku() {
   } catch (e) {}
   const abc = "abcdefghjkmnpqrstuvwxyz23456789";     // karistirilan harfler yok
   let v = "";
-  for (let i = 0; i < 8; i++) v += abc[crypto.randomInt(abc.length)];
+  for (let i = 0; i < 14; i++) v += abc[crypto.randomInt(abc.length)];
   fs.writeFileSync(F.anahtar, v + "\n", { mode: 0o600 });
   return v;
 }
@@ -253,11 +258,32 @@ function yerelMi(req) {
   const a = (req.socket.remoteAddress || "").replace("::ffff:", "");
   return a === "127.0.0.1" || a === "::1" || a === "localhost";
 }
+// "anahtarsiz gecebilir" muafiyeti: sadece kapali kurulumda (internete acik degilken)
+function yerelGuvenli(req) { return !UZAK && yerelMi(req); }
+
+// --- kaba kuvvet denemesini yavaslatma ---
+// Funnel'da tum istekler 127.0.0.1'den gorunur, IP bazli sayim ise yaramaz;
+// bu yuzden global bir pencere tutup her hatali denemeyi biraz geciktiriyoruz.
+let hataliDenemeler = [];
+function hataliDenemeEkle() {
+  const simdi = Date.now();
+  hataliDenemeler = hataliDenemeler.filter(t => simdi - t < 600000);   // 10 dakikalik pencere
+  hataliDenemeler.push(simdi);
+  return hataliDenemeler.length;
+}
+function denemeleriSifirla() { hataliDenemeler = []; }
+async function yanlisAnahtar(res) {
+  const n = hataliDenemeEkle();
+  if (n > 400) { return json(res, 429, { hata: "cok fazla deneme, biraz bekle" }); }
+  await new Promise(r => setTimeout(r, Math.min(3000, 150 * n)));
+  return json(res, 401, { hata: "anahtar gerekli" });
+}
 
 function anahtarTamam(req, url) {
-  if (yerelMi(req)) return true;
+  if (yerelGuvenli(req)) return true;
   const k = req.headers["x-hata-key"] || url.searchParams.get("k");
-  return k === ANAHTAR;
+  if (k === ANAHTAR) { denemeleriSifirla(); return true; }
+  return false;
 }
 
 // ---------- adresler ----------
@@ -276,7 +302,8 @@ function mdnsAd() {
 }
 function adresler() {
   const tls = fs.existsSync(path.join(F.sertifika, "sunucu.pem"));
-  const liste = [{ tur: "mac", url: "http://localhost:" + PORT + "/" }];
+  const liste = [{ tur: "mac", url: "http://localhost:" + PORT + "/" + (UZAK ? "?k=" + ANAHTAR : "") }];
+  if (UZAK && UZAK_URL) liste.push({ tur: "telefon-uzak", url: UZAK_URL.replace(/\/+$/, "") + "/?k=" + ANAHTAR });
   liste.push({ tur: "telefon", url: "http://" + mdnsAd() + ":" + PORT + "/?k=" + ANAHTAR });
   for (const ip of ipler()) liste.push({ tur: "telefon-ip", url: "http://" + ip + ":" + PORT + "/?k=" + ANAHTAR });
   if (tls) liste.push({ tur: "telefon-guvenli", url: "https://" + mdnsAd() + ":" + PORT_TLS + "/?k=" + ANAHTAR });
@@ -341,7 +368,7 @@ function statik(req, res, yol) {
   let govde = fs.readFileSync(hedef);
   const uzanti = path.extname(hedef).toLowerCase();
   // Mac'in kendisi acinca anahtari otomatik ver — telefon linkteki ?k= ile alir
-  if (uzanti === ".html" && yerelMi(req)) {
+  if (uzanti === ".html" && yerelGuvenli(req)) {
     govde = Buffer.from(govde.toString("utf8").replace("</head>",
       "<script>window.HATA_KEY=" + JSON.stringify(ANAHTAR) + ";</script>\n</head>"));
   }
@@ -358,6 +385,7 @@ async function istek(req, res) {
   const url = new URL(req.url, "http://x");
   const yol = decodeURIComponent(url.pathname);
 
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Hata-Key");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
@@ -368,11 +396,15 @@ async function istek(req, res) {
     // anahtar gonderildiyse dogrulanir: yanlis anahtarla eslesme kurulmasin.
     // hic gonderilmezse yanit verilir — uygulama "burada sunucu var mi" diye boyle bakar.
     const k = req.headers["x-hata-key"] || url.searchParams.get("k");
-    if (k && !yerelMi(req) && k !== ANAHTAR) return json(res, 401, { hata: "anahtar gecersiz" });
+    const gecerli = yerelGuvenli(req) || (!!k && k === ANAHTAR);
+    if (k && !gecerli) return await yanlisAnahtar(res);
+    // internete acikken anahtari olmayana sadece "burada bir sunucu var" denir
+    if (UZAK && !gecerli) return json(res, 200, { app: "hata-sunucu", version: 1 });
     return json(res, 200, {
       app: "hata-sunucu", version: 1, mac: os.hostname(),
-      anahtarGerekli: !yerelMi(req),
-      anahtar: yerelMi(req) ? ANAHTAR : undefined,
+      anahtarGerekli: !yerelGuvenli(req),
+      anahtar: yerelGuvenli(req) ? ANAHTAR : undefined,
+      uzak: UZAK,
       rev: STORE.rev, sayi: STORE.index.length
     });
   }
@@ -390,7 +422,7 @@ async function istek(req, res) {
 
   // --- kimlik gerektirenler ---
   if (yol.startsWith("/api/") || yol.startsWith("/foto/") || yol.startsWith("/kucuk/")) {
-    if (!anahtarTamam(req, url)) return json(res, 401, { hata: "anahtar gerekli" });
+    if (!anahtarTamam(req, url)) return await yanlisAnahtar(res);
   }
 
   if (yol === "/api/index" && req.method === "GET") {
@@ -404,7 +436,7 @@ async function istek(req, res) {
     } catch (e) {}
     return json(res, 200, {
       rev: STORE.rev, sayi: STORE.index.length, fotoSayisi: adet, fotoBayt: bayt,
-      klasor: DATA, mac: os.hostname(), anahtar: yerelMi(req) ? ANAHTAR : undefined,
+      klasor: DATA, mac: os.hostname(), anahtar: ANAHTAR, uzak: UZAK, uzakUrl: UZAK_URL,
       adresler: adresler(), sonYedek: sonYedekler()[0] ? path.basename(sonYedekler()[0]) : null
     });
   }
@@ -515,8 +547,17 @@ sunucu.listen(PORT, "0.0.0.0", () => {
   console.log("  Veriler:      " + DATA);
   console.log("  Kayıtlı soru: " + STORE.index.length);
   console.log("");
-  console.log("  Mac'te aç:    http://localhost:" + PORT + "/");
-  console.log("  Telefonda aç: http://" + mdnsAd() + ":" + PORT + "/?k=" + ANAHTAR);
+  console.log("  Mac'te aç:    http://localhost:" + PORT + "/" + (UZAK ? "?k=" + ANAHTAR : ""));
+  if (UZAK && UZAK_URL) {
+    console.log("");
+    console.log("  🌍 UZAKTAN ERİŞİM AÇIK — telefon her yerden bu adresle bağlanır:");
+    console.log("     " + UZAK_URL.replace(/\/+$/, "") + "/?k=" + ANAHTAR);
+    console.log("");
+    console.log("  Ev ağı adresleri (aynı Wi-Fi'dayken de çalışır):");
+  } else {
+    console.log("  Telefonda aç: http://" + mdnsAd() + ":" + PORT + "/?k=" + ANAHTAR);
+  }
+  if (UZAK && UZAK_URL) console.log("                http://" + mdnsAd() + ":" + PORT + "/?k=" + ANAHTAR);
   for (const ip of ipler()) console.log("                http://" + ip + ":" + PORT + "/?k=" + ANAHTAR);
   console.log("");
   console.log("  (Bu pencereyi kapatma — kapanırsa telefon Mac'e ulaşamaz.)");

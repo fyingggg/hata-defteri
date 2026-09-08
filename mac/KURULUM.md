@@ -7,6 +7,7 @@ Tablet gittiği ve iPhone'da yer kalmadığı için defterin **asıl yeri artık
   Telefonda sadece küçük önizlemeler (birkaç MB) ve **önümüzdeki 4 günün** soruları durur —
   o kadarı da dışarıda internetsiz çözebilesin diye.
 - Mac kapalıyken de uygulama açılır: işaretlediklerin sıraya girer, Mac'e ulaşınca kendiliğinden gider.
+- İstersen telefon **mobil veriyle, her yerden** de bağlanabilir — bölüm 3.
 
 ---
 
@@ -25,7 +26,7 @@ Bu satır her şeyi yapar: uygulamayı `~/HataDefteriUygulama` klasörüne indir
   (normal bir `.pkg` kurulumu), sonra aynı satırı tekrar çalıştır.
 - macOS **"node ağdan bağlantı kabul etsin mi?"** diye sorarsa **İzin Ver**'e bas. Yoksa telefon Mac'i bulamaz.
 
-Kurulum bitince ekranda telefon için adresler ve **8 haneli anahtar** yazar. O pencereyi kapatma,
+Kurulum bitince ekranda telefon için adresler ve **eşleşme anahtarı** yazar. O pencereyi kapatma,
 telefonu kurarken lazım. (Sonradan görmek için: `~/HataDefteriUygulama/mac/adresler.command` dosyasına çift tıkla.)
 
 ### Mac uyumasın
@@ -39,6 +40,9 @@ Mac uyursa telefon o sırada Mac'e ulaşamaz — sorun değil, değişiklikler s
 Telefon **Mac ile aynı Wi-Fi'da** olmalı.
 
 ### 2a. Sertifikayı kur (önerilir)
+> **Bölüm 3'teki "her yerden erişim"i kuracaksan bu adımı ATLA.** Oradaki adres zaten gerçek bir
+> `https` adresi olduğu için sertifikaya hiç gerek kalmıyor. Doğrudan bölüm 3'e geç.
+
 Bu adım uygulamanın telefonda **internetsiz açılmasını** ve **Seri Çekim** (hızlı kamera) özelliğini sağlar.
 Atlarsan uygulama yine çalışır ama bu ikisi olmaz.
 
@@ -60,7 +64,46 @@ Atlarsan uygulama yine çalışır ama bu ikisi olmaz.
 
 ---
 
-## 3. Günlük kullanım
+## 3. Her yerden erişim (mobil veriyle de) 🌍
+
+Yukarıdaki kurulum ev Wi-Fi'ı içindir. Telefonun **okulda, serviste, mobil veride** de Mac defterine
+ulaşmasını istiyorsan bu adımı yap. Telefona **hiçbir uygulama kurulmaz**; sabit bir `https` adresi oluşur
+ve o adres hem evde hem dışarıda çalışır.
+
+Mac'te `mac/uzak-ac.command` dosyasına çift tıkla (ya da Terminal'de `bash ~/HataDefteriUygulama/mac/uzak-ac.sh`).
+
+Betik sırasıyla şunu yapar:
+1. **Tailscale** kurulu değilse indirme sayfasını açar → kur, uygulamayı aç, bir hesapla (Google/GitHub olur) giriş yap → betiği tekrar çalıştır.
+2. Tailscale hesabında **tek bir onay** ister (Funnel izni). Betik gerekli sayfayı açar; izni verip betiği tekrar çalıştır.
+3. Adresi kurar, sunucuyu güvenli moda alır ve telefon için yeni bağlantıyı yazar:
+   `https://<macadi>.<hesabin>.ts.net/?k=ANAHTAR`
+
+Telefonda o bağlantıyı Safari'de aç → **Ana Ekrana Ekle**. Ev adresiyle eklediğin eski simge varsa **sil**;
+artık tek adres yeter. *(Değiştirmeden önce rozetin **"Mac'e bağlı ✓"** dediğinden emin ol —
+bekleyen değişiklik varsa önce onlar gitsin.)*
+
+### Güvenlik — bilmen gerekenler
+- Uzaktan erişim açıldığında sunucu **internete açılır**, o yüzden koruma sıkılaşır:
+  artık **Mac'in kendisi bile** anahtarsız veri okuyamaz, anahtar **14 haneye** çıkar
+  (kısaysa otomatik yenilenir), yanlış anahtar denemeleri kademeli olarak yavaşlatılır ve
+  adres arama motorlarına kapatılır.
+- Adresin teknik olarak bulunabilir; **koruyan şey anahtar**. Bu yüzden **bağlantıyı kimseyle paylaşma**
+  (anahtar linkin içinde). Anahtarı yenilemek istersen `~/HataDefteri/anahtar.txt` dosyasını sil ve
+  `uzak-ac.command`'i tekrar çalıştır — sonra telefonu yeni bağlantıyla aç.
+- Daha kapalı bir kurulum istersen: telefona da Tailscale uygulamasını kurup `uzak-kapat.command` sonrası
+  `tailscale serve --bg 8787` kullanılabilir; o zaman adrese sadece kendi cihazlarınız erişir. Söyle, ayarlayayım.
+
+### Kapatmak
+`mac/uzak-kapat.command`. Sunucu ev ağında çalışmaya devam eder, veriler yerinde kalır.
+
+### Not
+Uzaktan erişim açıkken evdeyken de trafik internet üzerinden gider. Fotoğraflar küçük olduğu için
+(soru başına ~200 KB) günlük kullanımda mobil veriden neredeyse hiçbir şey harcamaz; zaten yakın
+tarihli sorular telefona önceden indiriliyor.
+
+---
+
+## 4. Günlük kullanım
 
 Hiçbir şey değişmedi: **+** ile soru çek, tekrarları çöz. Fark şu:
 
@@ -77,7 +120,7 @@ böylece serviste/okulda internetsiz de çözebilirsin.
 
 ---
 
-## 4. Tabletteki eski sorular
+## 5. Tabletteki eski sorular
 
 Tabletin ekranı yapılınca:
 
@@ -90,7 +133,7 @@ Telefon bir sonraki eşitlemede hepsini görür.
 
 ---
 
-## 5. Veriler nerede, yedek nasıl
+## 6. Veriler nerede, yedek nasıl
 
 Her şey **`~/HataDefteri`** klasöründe:
 
@@ -112,7 +155,7 @@ Her şey **`~/HataDefteri`** klasöründe:
 
 ---
 
-## 6. Sorun giderme
+## 7. Sorun giderme
 
 **Telefonda "Mac'e ulaşılamıyor" yazıyor**
 - Mac açık mı, uyuyor mu? Aynı Wi-Fi'da mısınız? (Telefon mobil veriye düşmüş olabilir.)
@@ -126,6 +169,10 @@ telefonda rozete dokun, çıkan kutuya yeni anahtarı yaz.
 **Sunucu açılmıyor / bir şey ters**
 Günlük dosyası: `~/HataDefteri/sunucu.log`. Baştan kurmak için 1. adımdaki tek satırı tekrar çalıştır —
 **sorulara dokunmaz**, sadece programı yeniler.
+
+**Dışarıdayken bağlanamıyor**
+Mac uyumuş ya da Tailscale kapanmış olabilir. Mac'te Tailscale simgesinin bağlı olduğunu kontrol et,
+sonra `mac/uzak-ac.command` dosyasını tekrar çalıştır.
 
 **Uygulamayı güncellemek**
 `mac/guncelle.command` dosyasına çift tıkla (ya da 1. adımdaki satırı tekrar çalıştır).
@@ -144,4 +191,6 @@ Günlük dosyası: `~/HataDefteri/sunucu.log`. Baştan kurmak için 1. adımdaki
 | `durdur.command` | Sunucuyu durdurur |
 | `adresler.command` | Telefon bağlantısını ve anahtarı gösterir |
 | `guncelle.command` | Uygulamayı GitHub'dan günceller |
+| `uzak-ac.command` | Her yerden erişimi açar (Tailscale Funnel) |
+| `uzak-kapat.command` | Her yerden erişimi kapatır |
 | `hata-sunucu.mjs` | Sunucunun kendisi (bağımlılıksız Node.js) |
