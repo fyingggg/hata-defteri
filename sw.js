@@ -1,5 +1,5 @@
 /* Hata Defteri — service worker: uygulama kabuğunu önbelleğe alır, internetsiz çalıştırır */
-const CACHE = "hata-defteri-v10";
+const CACHE = "hata-defteri-v11";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -29,6 +29,13 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
+
+  // Mac sunucusunun verileri: asla service worker önbelleğine girmesin.
+  // (Fotoğrafları uygulama kendi kotalı önbelleğinde tutuyor; burada da saklanırsa
+  //  telefonda iki kopya olur ve hafıza kazancı biter.)
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/foto/") || url.pathname.startsWith("/kucuk/")) {
+    return;
+  }
 
   // Sayfa açılışı: önce ağ (güncelleme alabilsin), yoksa önbellek
   if (req.mode === "navigate") {

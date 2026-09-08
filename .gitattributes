@@ -1,0 +1,4 @@
+# Mac betikleri LF ile kalmali: CRLF olursa macOS onlari calistiramaz
+*.sh text eol=lf
+*.command text eol=lf
+*.mjs text eol=lf

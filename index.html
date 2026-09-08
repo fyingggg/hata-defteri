@@ -56,6 +56,21 @@
   .topbar{padding:calc(28px + env(safe-area-inset-top)) 20px 14px;}
   .topbar h1{font-size:1.9rem; letter-spacing:-0.01em; color:var(--text);}
   .topbar .tagline{margin-top:4px; font-size:0.88rem; color:var(--text-muted-2); font-weight:400;}
+  /* Mac sunucusu bağlantı rozeti */
+  .srv-pill{margin-top:11px; display:inline-flex; align-items:center; gap:7px; border:none; cursor:pointer;
+    font-family:inherit; font-size:0.76rem; font-weight:600; padding:6px 13px; border-radius:999px;
+    background:#fff; color:var(--text-muted-2); box-shadow:0 1px 4px rgba(120,60,90,0.10);}
+  .srv-pill .dot{width:8px; height:8px; border-radius:50%; background:currentColor; flex:none;}
+  .srv-pill.ok{color:#2E7D5B;}
+  .srv-pill.bekliyor{color:#A9701A;}
+  .srv-pill.kapali{color:#C0433C;}
+  .srv-box{background:#fff; border-radius:16px; padding:16px 16px 14px; margin:18px 0 4px;
+    box-shadow:0 1px 4px rgba(120,60,90,0.08);}
+  .srv-box h3{font-size:0.95rem; margin:0 0 8px; color:var(--text);}
+  .srv-box .satir{font-size:0.82rem; color:var(--text-muted-2); line-height:1.65;}
+  .srv-box .satir b{color:var(--text);}
+  .srv-box .kod{font-family:"IBM Plex Mono",monospace; font-size:0.78rem; background:var(--bg);
+    padding:8px 10px; border-radius:9px; word-break:break-all; display:block; margin:8px 0;}
 
   /* ---- Install hint ---- */
   .install-hint{
@@ -357,6 +372,7 @@
   <div class="topbar">
     <h1>Hata Defteri</h1>
     <p class="tagline">Yapamadığın soruyu çek, sistem sana ne zaman tekrar edeceğini söylesin.</p>
+    <button class="srv-pill hidden" id="srvPill" type="button"></button>
   </div>
 
   <div class="install-hint hidden" id="installHint">
@@ -550,29 +566,410 @@
     });
   }
 
+  /* ================= Mac sunucusu katmanı =================
+     "sunucu" modunda soruların aslı Mac'te durur. Telefon yanında sadece
+     küçük önizlemeleri ve yakında tekrarı gelecek soruların fotoğrafını taşır;
+     gerisi Mac'ten çekilir. Mac kapalıyken yapılan değişiklikler kuyruğa yazılır
+     ve Mac'e ulaşılınca gönderilir. "yerel" mod eski davranıştır (tablet/Android). */
+  const SRV = { base:null, key:"", acik:false, senk:false, sonHata:"", ilkSenk:false };
+  let MOD = "yerel";                       // "yerel" | "sunucu"
+  let SNAP = {};                           // sunucuyla uyuşan son hâl: id -> JSON metni
+  let ONBELLEK_LIMIT = 60 * 1024 * 1024;   // telefonda tutulacak fotoğraf sınırı
+  const KORUMA_GUN = 4;                    // önümüzdeki kaç günün fotoğrafı yanında dursun
+
+  function srvKaydet(){
+    try{
+      localStorage.setItem("hd_srv_base", SRV.base || "");
+      localStorage.setItem("hd_srv_key", SRV.key || "");
+    }catch(e){}
+  }
+  function srvUnut(){
+    try{ localStorage.removeItem("hd_srv_base"); localStorage.removeItem("hd_srv_key"); }catch(e){}
+  }
+  function srvAyarla(){
+    // 1) Mac'in kendi tarayıcısı: anahtarı sunucu sayfaya gömer
+    if(window.HATA_KEY){ SRV.base = location.origin; SRV.key = window.HATA_KEY; srvKaydet(); }
+    // 2) telefona verilen bağlantı:  http://mac.local:8787/?k=xxxxxxxx
+    try{
+      const p = new URLSearchParams(location.search);
+      const k = p.get("k");
+      if(k){
+        SRV.base = location.origin; SRV.key = k; srvKaydet();
+        p.delete("k");
+        const q = p.toString();
+        history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash);
+      }
+    }catch(e){}
+    // 3) daha önce eşleşmişse hatırla
+    if(!SRV.base){
+      try{
+        const b = localStorage.getItem("hd_srv_base");
+        if(b){ SRV.base = b; SRV.key = localStorage.getItem("hd_srv_key") || ""; }
+      }catch(e){}
+    }
+    MOD = SRV.base ? "sunucu" : "yerel";
+    // Mac'in kendisinde ikinci bir kopya tutmanın anlamı yok
+    if(MOD === "sunucu" && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(SRV.base)) ONBELLEK_LIMIT = 0;
+    // istenirse telefonda ayrılan yer elle ayarlanabilir (MB)
+    try{
+      const mb = parseFloat(localStorage.getItem("hd_onbellek_mb"));
+      if(!isNaN(mb) && mb >= 0) ONBELLEK_LIMIT = Math.round(mb * 1024 * 1024);
+    }catch(e){}
+  }
+
+  function srvUrl(yol){ return String(SRV.base).replace(/\/+$/, "") + yol; }
+
+  async function srvFetch(yol, secenek, ms){
+    const s = Object.assign({ cache:"no-store" }, secenek || {});
+    s.headers = Object.assign({}, s.headers || {}, SRV.key ? { "X-Hata-Key": SRV.key } : {});
+    let zaman = null;
+    if(typeof AbortController === "function"){
+      const ac = new AbortController();
+      s.signal = ac.signal;
+      zaman = setTimeout(function(){ ac.abort(); }, ms || 12000);
+    }
+    try{
+      const r = await fetch(srvUrl(yol), s);
+      if(r.status === 401) throw new Error("anahtar");
+      if(!r.ok) throw new Error("sunucu-" + r.status);
+      return r;
+    }finally{ if(zaman) clearTimeout(zaman); }
+  }
+
+  async function srvPing(ms){
+    if(MOD !== "sunucu") return false;
+    try{
+      const j = await (await srvFetch("/api/ping", {}, ms || 5000)).json();
+      SRV.acik = !!(j && j.app === "hata-sunucu");
+      if(SRV.acik) SRV.sonHata = "";
+    }catch(e){
+      SRV.acik = false;
+      SRV.sonHata = (e && e.message === "anahtar") ? "anahtar" : "ulasilamiyor";
+    }
+    return SRV.acik;
+  }
+
+  // ---- bekleyen değişiklik kuyruğu ----
+  let opSayac = 0;
+  function yeniOpId(){ return Date.now().toString(36) + "-" + (opSayac++) + "-" + Math.floor(Math.random()*1e6).toString(36); }
+  async function kuyrukAl(){ try{ const v = await kvGet("hata_srv_kuyruk"); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
+  async function kuyrukYaz(k){ try{ await kvSet("hata_srv_kuyruk", k); }catch(e){} }
+  async function kuyrugaEkle(ops){
+    if(!ops.length) return;
+    const yeni = {};
+    ops.forEach(function(o){ yeni[o.op === "put" ? o.entry.id : o.id] = true; });
+    // aynı soruya ait eski kayıtları at: son hâli zaten hepsini kapsıyor
+    const eski = (await kuyrukAl()).filter(function(o){ return !yeni[o.op === "put" ? o.entry.id : o.id]; });
+    await kuyrukYaz(eski.concat(ops));
+  }
+
+  // ---- bekleyen fotoğraf yüklemeleri ----
+  async function fotoKuyrukAl(){ try{ const v = await kvGet("hata_srv_fotokuyruk"); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
+  async function fotoKuyrugaEkle(id, tip){
+    const k = await fotoKuyrukAl();
+    if(!k.some(function(x){ return x.id === id && x.tip === tip; })) k.push({ id:id, tip:tip, dene:0 });
+    try{ await kvSet("hata_srv_fotokuyruk", k); }catch(e){}
+  }
+  async function yukluAl(){ try{ const v = await kvGet("hata_srv_yuklu"); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
+  async function yukluIsaretle(id){
+    const y = await yukluAl();
+    if(y.indexOf(id) < 0){ y.push(id); try{ await kvSet("hata_srv_yuklu", y); }catch(e){} }
+  }
+
+  async function fotoYukle(id, tip, dataUrl){
+    const blob = dataUrlToBlob(dataUrl);
+    await srvFetch("/api/foto/" + encodeURIComponent(id) + (tip === "kucuk" ? "?tip=kucuk" : ""),
+      { method:"PUT", headers:{ "Content-Type": blob.type || "image/jpeg" }, body: blob }, 45000);
+    if(tip !== "kucuk") await yukluIsaretle(id);
+  }
+
+  async function fotolariYukle(){
+    const k = await fotoKuyrukAl();
+    if(!k.length) return;
+    const kalan = [];
+    for(let i = 0; i < k.length; i++){
+      const is = k[i];
+      let d = null;
+      try{ d = await kvGet((is.tip === "kucuk" ? "hata_thumb_" : "hata_photo_") + is.id); }catch(e){}
+      if(!d) continue;                                  // yerelde yok: silinmiş ya da zaten gitmiş
+      try{
+        await fotoYukle(is.id, is.tip, d);
+      }catch(e){
+        is.dene = (is.dene || 0) + 1;
+        if(is.dene < 10){                               // sürekli hata veren tek dosya kuyruğu kilitlemesin
+          for(let j = i; j < k.length; j++) kalan.push(k[j]);
+          break;
+        }
+      }
+    }
+    // yükleme sürerken eklenenler kaybolmasın
+    const simdi = await fotoKuyrukAl();
+    const gonderilenler = {};
+    k.forEach(function(x){ gonderilenler[x.id + "|" + x.tip] = true; });
+    simdi.forEach(function(x){ if(!gonderilenler[x.id + "|" + x.tip]) kalan.push(x); });
+    try{ await kvSet("hata_srv_fotokuyruk", kalan); }catch(e){}
+  }
+
+  // ---- eşitleme ----
+  function snapAl(liste){
+    const m = {};
+    liste.forEach(function(e){ m[e.id] = JSON.stringify(e); });
+    return m;
+  }
+  function kuyrugaGoreUygula(liste, kuyruk){
+    if(!kuyruk.length) return liste;
+    const sonuc = liste.slice();
+    const yer = {};
+    sonuc.forEach(function(e, i){ yer[e.id] = i; });
+    kuyruk.forEach(function(o){
+      if(o.op === "put"){
+        if(yer[o.entry.id] === undefined){ yer[o.entry.id] = sonuc.length; sonuc.push(o.entry); }
+        else sonuc[yer[o.entry.id]] = o.entry;
+      }else if(o.op === "del" && yer[o.id] !== undefined){
+        sonuc[yer[o.id]] = null;
+      }
+    });
+    return sonuc.filter(Boolean);
+  }
+
+  let senkZaman = null;
+  function senkGecikmeli(ms){
+    if(MOD !== "sunucu") return;
+    clearTimeout(senkZaman);
+    senkZaman = setTimeout(function(){ senkEt(true); }, ms || 900);
+  }
+
+  async function senkEt(sessiz){
+    if(MOD !== "sunucu" || SRV.senk) return false;
+    SRV.senk = true; durumGoster();
+    const oncekiHal = JSON.stringify(INDEX);
+    try{
+      if(!(await srvPing())) throw new Error("kapali");
+      await fotolariYukle();
+      const kuyruk = await kuyrukAl();
+      const cevap = await (await srvFetch("/api/ops", {
+        method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ ops: kuyruk })
+      }, 40000)).json();
+      // gönderdiklerimizi düş; bu sırada eklenenler kuyrukta kalsın
+      const gonderilen = {};
+      kuyruk.forEach(function(o){ gonderilen[o.opId] = true; });
+      const kalanKuyruk = (await kuyrukAl()).filter(function(o){ return !gonderilen[o.opId]; });
+      await kuyrukYaz(kalanKuyruk);
+
+      INDEX = kuyrugaGoreUygula(Array.isArray(cevap.index) ? cevap.index : [], kalanKuyruk);
+      SNAP = snapAl(INDEX);
+      try{ await kvSet("hata_srv_index", INDEX); }catch(e){}
+      SRV.acik = true; SRV.ilkSenk = true;
+      if(!sessiz || JSON.stringify(INDEX) !== oncekiHal) render();
+      onbellekBakim();
+      return true;
+    }catch(e){
+      SRV.acik = false;
+      return false;
+    }finally{
+      SRV.senk = false;
+      durumGoster();
+    }
+  }
+
+  // ---- telefondaki fotoğraf önbelleği ----
+  function blobToDataUrl(blob){
+    return new Promise(function(resolve, reject){
+      const fr = new FileReader();
+      fr.onload = function(){ resolve(fr.result); };
+      fr.onerror = function(){ reject(new Error("okuma")); };
+      fr.readAsDataURL(blob);
+    });
+  }
+  async function srvFotoIndir(id, tip){
+    if(MOD !== "sunucu") return null;
+    try{
+      const r = await srvFetch((tip === "kucuk" ? "/kucuk/" : "/foto/") + encodeURIComponent(id), {}, 30000);
+      const d = await blobToDataUrl(await r.blob());
+      // Mac'ten indiyse aslı orada demektir; yer daralınca bu kopya atılabilir
+      if(tip !== "kucuk") await yukluIsaretle(id);
+      return d;
+    }catch(e){ return null; }
+  }
+  async function onbellekDokun(id, boyut){
+    if(MOD !== "sunucu") return;
+    try{
+      const v = await kvGet("hata_srv_onbellek");
+      const liste = (Array.isArray(v) ? v : []).filter(function(x){ return x && x.id !== id; });
+      liste.push({ id:id, t:Date.now(), n: boyut || 0 });
+      await kvSet("hata_srv_onbellek", liste);
+    }catch(e){}
+  }
+  let koymaSayaci = 0;
+  async function onbellegeKoy(id, dataUrl){
+    try{ await kvSet("hata_photo_" + id, dataUrl); }catch(e){ return false; }
+    await onbellekDokun(id, dataUrl.length);
+    // toplu indirmelerde (ör. fotoğrafları dışa aktarma) sınır aşılmadan budansın
+    if(ONBELLEK_LIMIT && (++koymaSayaci % 10 === 0)) onbellekBudama(korumaliIdler());
+    return true;
+  }
+  function korumaliIdler(){
+    const sinir = addDays(todayStr(), KORUMA_GUN);
+    const set = {};
+    INDEX.forEach(function(e){
+      ["d1","d7","d30"].forEach(function(k){
+        if(e.done && !e.done[k] && e.due && e.due[k] <= sinir) set[e.id] = true;
+      });
+    });
+    return set;
+  }
+  async function onbellekBudama(korumali){
+    let liste = [];
+    try{ const v = await kvGet("hata_srv_onbellek"); liste = Array.isArray(v) ? v : []; }catch(e){ return; }
+    let toplam = 0;
+    liste.forEach(function(x){ toplam += (x.n || 0); });
+    if(toplam <= ONBELLEK_LIMIT) return;
+    const yuklu = {};
+    (await yukluAl()).forEach(function(id){ yuklu[id] = true; });
+    // "Mac'te var mı" bilgisi eksik kalanları sunucuya sor — yoksa önbellek hiç boşalmaz
+    const sorulacak = liste.filter(function(x){ return !yuklu[x.id] && !korumali[x.id]; }).map(function(x){ return x.id; });
+    for(let i = 0; i < sorulacak.length; i += 50){
+      try{
+        const c = await (await srvFetch("/api/var?ids=" + sorulacak.slice(i, i+50).map(encodeURIComponent).join(","), {}, 15000)).json();
+        for(const id of (c.tam || [])){ yuklu[id] = true; await yukluIsaretle(id); }
+      }catch(e){ break; }
+    }
+    liste.sort(function(a,b){ return a.t - b.t; });      // en uzun süredir dokunulmayan başta
+    const kalan = [];
+    for(const x of liste){
+      // sadece Mac'te olduğu kesin ve yakın zamanda gerekmeyen fotoğraflar atılır
+      if(toplam > ONBELLEK_LIMIT && yuklu[x.id] && !korumali[x.id]){
+        await kvDel("hata_photo_" + x.id);               // önizlemesi kalır, aslı Mac'te durur
+        toplam -= (x.n || 0);
+      }else kalan.push(x);
+    }
+    try{ await kvSet("hata_srv_onbellek", kalan); }catch(e){}
+  }
+  let bakimCalisiyor = false;
+  async function onbellekBakim(){
+    if(MOD !== "sunucu" || !SRV.acik || bakimCalisiyor) return;
+    bakimCalisiyor = true;
+    try{
+      // 1) eksik önizlemeler (küçük dosyalar; liste Mac'siz de dolu görünsün)
+      let n = 0, dolduMu = false;
+      for(const e of INDEX){
+        if(n >= 60){ dolduMu = true; break; }     // tek seferde boğulmasın, kaldığı yerden devam eder
+        let t = null;
+        try{ t = await kvGet("hata_thumb_" + e.id); }catch(err){}
+        if(t) continue;
+        const d = await srvFotoIndir(e.id, "kucuk");
+        if(!d) continue;
+        try{ await kvSet("hata_thumb_" + e.id, d); n++; }catch(err){ break; }
+      }
+      if(n) render();                             // inen önizlemeler listede hemen görünsün
+      if(dolduMu) setTimeout(function(){ onbellekBakim(); }, 3000);
+      // 2) yakında tekrarı gelen soruların fotoğrafını önden indir (dışarıda da çözebilsin)
+      const korumali = ONBELLEK_LIMIT ? korumaliIdler() : {};
+      let m = 0;
+      for(const id of Object.keys(korumali)){
+        if(m >= 40) break;
+        let v = null;
+        try{ v = await kvGet("hata_photo_" + id); }catch(err){}
+        if(v) continue;
+        const d = await srvFotoIndir(id, "tam");
+        if(d && await onbellegeKoy(id, d)) m++;
+      }
+      // 3) sınırı aşan eski fotoğrafları telefondan at
+      await onbellekBudama(korumali);
+    }catch(e){}
+    finally{ bakimCalisiyor = false; }
+  }
+
+  // ---- bağlantı rozeti ----
+  async function bekleyenSayisi(){
+    const a = await kuyrukAl(), b = await fotoKuyrukAl();
+    return a.length + b.length;
+  }
+  function durumGoster(){
+    const el = document.getElementById("srvPill");
+    if(!el) return;
+    if(MOD !== "sunucu"){ el.classList.add("hidden"); return; }
+    el.classList.remove("hidden");
+    bekleyenSayisi().then(function(n){
+      let sinif, metin;
+      if(SRV.senk){ sinif = "ok"; metin = "Mac ile eşitleniyor…"; }
+      else if(SRV.acik){
+        sinif = n ? "bekliyor" : "ok";
+        metin = n ? (n + " değişiklik gönderiliyor") : "Mac'e bağlı ✓";
+      }else if(SRV.sonHata === "anahtar"){ sinif = "kapali"; metin = "Eşleşme anahtarı geçersiz"; }
+      else{ sinif = "kapali"; metin = n ? ("Mac kapalı — " + n + " değişiklik bekliyor") : "Mac'e ulaşılamıyor"; }
+      el.className = "srv-pill " + sinif;
+      el.innerHTML = '<span class="dot"></span><span>' + escapeHtml(metin) + '</span>';
+    }).catch(function(){});
+  }
+
   // okuma hatası "boş liste" sanılırsa sonraki kayıt eski verilerin üzerine yazar;
   // o yüzden hata yutulmaz, init yakalar ve yazma kilitlenir
   let indexBroken = false;
   async function loadIndex(){
+    if(MOD === "sunucu"){
+      const v = await kvGet("hata_srv_index");
+      const liste = Array.isArray(v) ? v : [];
+      SNAP = snapAl(liste);          // kuyrukta bekleyenler tekrar kuyruğa girmesin
+      return liste;
+    }
     const v = await kvGet("hata_index");
     return Array.isArray(v) ? v : [];
   }
   async function saveIndex(list){
     if(indexBroken) return false;
+    if(MOD === "sunucu"){
+      try{ await kvSet("hata_srv_index", list); }catch(e){}
+      // neyin değiştiğini son eşitlenen hâlle karşılaştırıp bul
+      const yeni = snapAl(list);
+      const ops = [];
+      for(const id in yeni){
+        if(SNAP[id] !== yeni[id]) ops.push({ opId: yeniOpId(), op:"put", entry: JSON.parse(yeni[id]) });
+      }
+      for(const id in SNAP){
+        if(!(id in yeni)) ops.push({ opId: yeniOpId(), op:"del", id: id });
+      }
+      SNAP = yeni;
+      if(ops.length){ await kuyrugaEkle(ops); durumGoster(); senkGecikmeli(); }
+      return true;
+    }
     try{ await kvSet("hata_index", list); return true; }
     catch(e){ return false; }
   }
   async function loadPhoto(id){
-    try{ return await kvGet("hata_photo_" + id); }
-    catch(e){ return null; }
+    try{
+      const d = await kvGet("hata_photo_" + id);
+      if(d){ onbellekDokun(id, d.length); return d; }
+    }catch(e){}
+    if(MOD === "sunucu"){
+      const d = await srvFotoIndir(id, "tam");
+      if(d){ await onbellegeKoy(id, d); return d; }
+    }
+    return null;
   }
   async function savePhoto(id, dataUrl){
-    try{ await kvSet("hata_photo_" + id, dataUrl); return true; }
-    catch(e){ return false; }
+    let ok = false;
+    try{ await kvSet("hata_photo_" + id, dataUrl); ok = true; }catch(e){}
+    if(MOD === "sunucu"){
+      if(ok){ await onbellekDokun(id, dataUrl.length); await fotoKuyrugaEkle(id, "tam"); }
+      else{
+        // telefonda yer kalmadıysa doğrudan Mac'e yolla — soru yine de kaybolmasın
+        try{ await fotoYukle(id, "tam", dataUrl); ok = true; }catch(e){}
+      }
+      senkGecikmeli(1500);
+    }
+    return ok;
   }
   async function deletePhotoKey(id){
     await kvDel("hata_photo_" + id);
     await kvDel("hata_thumb_" + id);
+    if(MOD === "sunucu"){
+      // önbellek defterinde ölü kayıt kalmasın (yer hesabı şişmesin)
+      try{
+        const v = await kvGet("hata_srv_onbellek");
+        if(Array.isArray(v)) await kvSet("hata_srv_onbellek", v.filter(function(x){ return x && x.id !== id; }));
+      }catch(e){}
+    }
   }
 
   // ---------- kayıp kayıt kurtarma ----------
@@ -613,6 +1010,12 @@
     try{ return JSON.parse(localStorage.getItem("hd_orphanIgnored")) || []; }catch(e){ return []; }
   }
   async function checkOrphans(manual){
+    // Sunucu modunda soruların aslı Mac'te: telefonda duran fotoğraf sadece önbellek,
+    // "öksüz" görünen dosyadan soru üretmek Mac'te silinmiş soruları geri diriltir.
+    if(MOD === "sunucu"){
+      if(manual) showToast("Sunucu modunda gerekmiyor — asıl kayıtlar Mac'te ✓");
+      return;
+    }
     let ids = [];
     try{ ids = await findOrphanPhotoIds(); }catch(e){ return; }
     if(!manual){
@@ -657,6 +1060,7 @@
     try{
       const t = await shrinkDataUrl(fullDataUrl, 300, 0.62);
       await kvSet("hata_thumb_" + id, t);
+      if(MOD === "sunucu"){ await fotoKuyrugaEkle(id, "kucuk"); senkGecikmeli(1500); }
       return t;
     }catch(e){ return null; }
   }
@@ -666,9 +1070,13 @@
       const t = await kvGet("hata_thumb_" + id);
       if(t) return t;
       const full = await kvGet("hata_photo_" + id);
-      if(!full) return null;
-      return (await saveThumbFor(id, full)) || full;
-    }catch(e){ return null; }
+      if(full) return (await saveThumbFor(id, full)) || full;
+    }catch(e){}
+    if(MOD === "sunucu"){
+      const d = await srvFotoIndir(id, "kucuk");
+      if(d){ try{ await kvSet("hata_thumb_" + id, d); }catch(e){} return d; }
+    }
+    return null;
   }
 
   // ---------- image compression ----------
@@ -1051,6 +1459,7 @@
     }
     html += '<div class="storage-line" id="storageLine"></div>';
     contentEl.innerHTML = html;
+    renderServerRow();
     renderBackupRow();
     try{
       if(navigator.storage && navigator.storage.estimate){
@@ -1063,6 +1472,92 @@
         }).catch(function(){});
       }
     }catch(e){}
+  }
+
+  function baytStr(n){
+    const mb = (n || 0) / (1024 * 1024);
+    return (mb >= 100 ? Math.round(mb) : mb.toFixed(1)) + " MB";
+  }
+  async function onbellekOzeti(){
+    try{
+      const v = await kvGet("hata_srv_onbellek");
+      const liste = Array.isArray(v) ? v : [];
+      let n = 0;
+      liste.forEach(function(x){ n += (x.n || 0); });
+      return { adet: liste.length, bayt: n };
+    }catch(e){ return { adet:0, bayt:0 }; }
+  }
+
+  function renderServerRow(){
+    if(MOD !== "sunucu") return;
+    const wrap = document.createElement("div");
+    wrap.className = "srv-box";
+    wrap.innerHTML =
+      '<h3>💻 Mac defteri</h3>'+
+      '<div class="satir" id="srvBilgi">Mac aranıyor…</div>'+
+      '<div class="backup-row" style="margin-top:12px;">'+
+      '<button class="btn btn-secondary" id="srvSenkBtn">🔄 Şimdi eşitle</button>'+
+      '<button class="btn btn-secondary" id="srvKesBtn">🔌 Bağlantıyı kes</button>'+
+      '</div>';
+    contentEl.appendChild(wrap);
+
+    document.getElementById("srvSenkBtn").addEventListener("click", async function(){
+      const b = this; b.disabled = true; b.textContent = "Eşitleniyor…";
+      const ok = await senkEt(false);
+      showToast(ok ? "Mac ile eşitlendi ✓" : "Mac'e ulaşılamadı");
+      if(currentView === "stats") render();
+    });
+    document.getElementById("srvKesBtn").addEventListener("click", async function(){
+      const n = await bekleyenSayisi();
+      const uyari = n ? ("\n\nDİKKAT: Mac'e gönderilmemiş " + n + " değişiklik var, bunlar kaybolur.") : "";
+      if(!window.confirm("Bu cihaz Mac defterinden ayrılsın mı? Sorular Mac'te kalır; bu cihaz kendi başına boş bir deftere döner." + uyari)) return;
+      srvUnut();
+      showToast("Bağlantı kesildi — uygulama yeniden başlıyor");
+      setTimeout(function(){ location.reload(); }, 900);
+    });
+
+    srvBilgiDoldur();
+  }
+
+  async function srvBilgiDoldur(){
+    const el = document.getElementById("srvBilgi");
+    if(!el) return;
+    const onb = await onbellekOzeti();
+    const bekleyen = await bekleyenSayisi();
+    let durum;
+    try{
+      const d = await (await srvFetch("/api/durum", {}, 6000)).json();
+      SRV.acik = true;
+      durum = '<b>Bağlı ✓</b> — ' + escapeHtml(d.mac || "Mac") + '<br>'+
+        d.sayi + ' soru · ' + d.fotoSayisi + ' fotoğraf (' + baytStr(d.fotoBayt) + ')<br>'+
+        'Klasör: <b>' + escapeHtml(d.klasor) + '</b>' +
+        (d.sonYedek ? '<br>Son otomatik yedek: ' + escapeHtml(d.sonYedek) : '');
+      if(d.adresler){
+        const tel = d.adresler.filter(function(a){ return a.tur.indexOf("telefon") === 0; });
+        if(tel.length && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(SRV.base)){
+          durum += '<br><br><b>📱 Telefonda bu adresi aç</b> (aynı Wi-Fi\'da):'+
+            tel.map(function(a){ return '<span class="kod">' + escapeHtml(a.url) + '</span>'; }).join("") +
+            '<button class="btn btn-secondary" id="srvKopyaBtn" style="width:100%;">🔗 Bağlantıyı kopyala</button>';
+        }
+      }
+    }catch(e){
+      SRV.acik = false;
+      durum = '<b>Mac\'e ulaşılamıyor.</b> Mac açık ve aynı Wi-Fi\'da mı? Sunucu penceresi kapanmış olabilir.<br>'+
+        'Adres: <span class="kod">' + escapeHtml(SRV.base || "-") + '</span>';
+    }
+    durum += '<br><br><b>Bu cihazda:</b> ' + onb.adet + ' fotoğraf (~' + baytStr(onb.bayt) + ') — gerisi Mac\'te duruyor.' +
+      (bekleyen ? '<br><b>' + bekleyen + ' değişiklik</b> Mac\'e gönderilmeyi bekliyor.' : '');
+    el.innerHTML = durum;
+    const kb = document.getElementById("srvKopyaBtn");
+    if(kb) kb.addEventListener("click", function(){
+      const ilk = el.querySelector(".kod");
+      const metin = ilk ? ilk.textContent : "";
+      if(navigator.clipboard && metin){
+        navigator.clipboard.writeText(metin).then(function(){ showToast("Bağlantı kopyalandı 🔗"); })
+          .catch(function(){ showToast("Kopyalanamadı — elle yaz"); });
+      }
+    });
+    durumGoster();
   }
 
   function renderBackupRow(){
@@ -1078,9 +1573,14 @@
       '<div class="backup-row" style="margin-top:0;">'+
       '<button class="btn btn-secondary" id="photosExportBtn">📤 Fotoğrafları Telefona Kaydet</button>'+
       '</div>'+
-      '<div class="backup-row" style="margin-top:0;">'+
-      '<button class="btn btn-secondary" id="orphanScanBtn">🔧 Kayıp Fotoğraf Ara</button>'+
-      '</div>'+
+      (MOD === "sunucu" ? "" :
+        '<div class="backup-row" style="margin-top:0;">'+
+        '<button class="btn btn-secondary" id="orphanScanBtn">🔧 Kayıp Fotoğraf Ara</button>'+
+        '</div>')+
+      (MOD === "sunucu" ?
+        '<p class="backup-note"><b>💻 Mac defterine bağlısın.</b> <b>📦 Yedek Al</b> tüm arşivi (Mac\'te duran fotoğraflar dâhil) '+
+        'tek dosya olarak indirir. <b>📥 Yedek Yükle</b> ile eski tabletten/telefondan çıkan yedek dosyasını Mac defterine ekleyebilirsin — '+
+        'aynı sorular tekrar eklenmez, üzerine yazılır. 💛</p>' : "")+
       '<p class="backup-note"><b>📦 Yedek Al:</b> her şeyi (tüm fotoğraflar + tekrar programı) tek dosyaya indirir — Dosyalar, iCloud ya da <b>Google Drive</b>\'a kaydet. Geri yükleme sadece bu dosyayla olur.<br>'+
       '<b>📨 Yedeği Gönder:</b> aynı dosyayı paylaşım ekranıyla yollar (AirDrop, Mail, WhatsApp, Drive). <b>Cihaz değiştirirken bunu kullan</b> — tek dokunuşta hepsi gider.<br>'+
       '<b>📤 Fotoğrafları Telefona Kaydet:</b> sadece resimleri, <b>30\'arlı gruplar</b> hâlinde Fotoğraflar\'a kaydeder (açılan ekranda <b>"Görüntüleri Kaydet"</b> seç). Hepsi bitene kadar <b>tekrar tekrar basmak gerekir</b> ve <b>tekrar programını içermez</b> — yedeğin yerine geçmez. 💛</p>';
@@ -1089,7 +1589,8 @@
     document.getElementById("importBtn").addEventListener("click", ()=> importInput.click());
     document.getElementById("shareBackupBtn").addEventListener("click", shareBackup);
     document.getElementById("photosExportBtn").addEventListener("click", photosExportClick);
-    document.getElementById("orphanScanBtn").addEventListener("click", function(){ checkOrphans(true); });
+    const obBtn = document.getElementById("orphanScanBtn");
+    if(obBtn) obBtn.addEventListener("click", function(){ checkOrphans(true); });
     updateBackupBtnLabels();
     updatePhotosBtnLabel();
   }
@@ -1708,6 +2209,18 @@
   async function exportBackup(){
     const btn = document.getElementById("exportBtn");
     if(!INDEX.length){ showToast("Yedeklenecek soru yok"); return; }
+    // Sunucu modunda yedeği Mac hazırlar: telefonda olmayan fotoğraflar da içine girer
+    if(MOD === "sunucu"){
+      if(await srvPing(6000)){
+        const a = document.createElement("a");
+        a.href = srvUrl("/api/export" + (SRV.key ? "?k=" + encodeURIComponent(SRV.key) : ""));
+        a.download = "hata-defteri-yedek-" + todayStr() + ".json";
+        document.body.appendChild(a); a.click(); a.remove();
+        showToast("Mac tüm arşivi hazırlıyor 📦");
+        return;
+      }
+      showToast("Mac kapalı — sadece bu cihazdakiler yedeklenecek");
+    }
     try{
       if(btn) btn.disabled = true;
       const pack = await buildBackupPayload(function(done, total){
@@ -1771,7 +2284,44 @@
     updateBackupBtnLabels();
   }
 
+  // Sunucu modunda yedek dosyası doğrudan Mac'e aktarılır (telefonun hafızasını doldurmaz)
+  async function sunucuyaAktar(data, btn){
+    const liste = data.index.filter(function(e){ return e && e.id && e.due && e.done; });
+    const fotolar = data.photos || {};
+    let kayit = 0, foto = 0;
+    const PARCA = 8;                       // her istekte 8 soru + fotoğrafı
+    for(let i = 0; i < liste.length; i += PARCA){
+      const dilim = liste.slice(i, i + PARCA);
+      const p = {};
+      dilim.forEach(function(e){ if(fotolar[e.id]) p[e.id] = fotolar[e.id]; });
+      const r = await (await srvFetch("/api/import", {
+        method:"POST", headers:{ "Content-Type":"application/json" },
+        body: JSON.stringify({ index: dilim, photos: p })
+      }, 180000)).json();
+      kayit += r.kayit || 0;
+      foto += r.foto || 0;
+      if(btn) btn.textContent = "Mac'e aktarılıyor… " + Math.min(i + PARCA, liste.length) + "/" + liste.length;
+    }
+    return { kayit: kayit, foto: foto };
+  }
+
   async function importBackup(file){
+    if(MOD === "sunucu"){
+      const btn = document.getElementById("importBtn");
+      try{
+        if(!(await srvPing(6000))) { showToast("Mac kapalı — önce sunucuyu aç"); return; }
+        if(btn){ btn.disabled = true; btn.textContent = "Dosya okunuyor…"; }
+        const data = JSON.parse(await file.text());
+        if(!data || !Array.isArray(data.index)) throw new Error("bad");
+        const s = await sunucuyaAktar(data, btn);
+        await senkEt(false);
+        showToast(s.kayit + " soru · " + s.foto + " fotoğraf Mac defterine eklendi ✓");
+      }catch(e){
+        showToast(e && e.message === "bad" ? "Yedek dosyası tanınmadı" : "Aktarma yarıda kaldı — tekrar dene");
+      }
+      if(btn){ btn.disabled = false; btn.textContent = "📥 Yedek Yükle"; }
+      return;
+    }
     try{
       const text = await file.text();
       const data = JSON.parse(text);
@@ -1920,8 +2470,36 @@
     });
   }
 
+  // ---------- Mac ile eşleşme ekranı ----------
+  // Mac'in adresi açılmış ama anahtar yoksa: yerel moda düşüp ayrı bir defter
+  // başlatmak yerine anahtarı sor — böylece veriler ikiye bölünmez.
+  async function sunucuSayfasiMi(){
+    try{
+      const r = await fetch(location.origin + "/api/ping", { cache:"no-store" });
+      const j = await r.json();
+      return !!(j && j.app === "hata-sunucu");
+    }catch(e){ return false; }
+  }
+  function eslesmeEkrani(){
+    contentEl.innerHTML =
+      '<div class="srv-box"><h3>💻 Mac defterine bağlan</h3>'+
+      '<p class="satir">Bu Mac\'te Hata Defteri sunucusu çalışıyor ama bu cihaz henüz eşleşmemiş. '+
+      'Mac\'teki sunucu penceresinde yazan <b>8 haneli anahtarı</b> gir — ya da Mac\'in verdiği tam bağlantıyı aç.</p>'+
+      '<input type="text" id="eslesmeKod" placeholder="örn. k3mfp9xd" autocapitalize="off" autocorrect="off" '+
+      'style="width:100%;box-sizing:border-box;margin:12px 0;padding:13px;border-radius:12px;border:1px solid rgba(0,0,0,0.12);font:inherit;letter-spacing:2px;text-align:center;">'+
+      '<button class="btn btn-primary" id="eslesmeBtn" style="width:100%;">Bağlan</button></div>';
+    document.getElementById("eslesmeBtn").addEventListener("click", async function(){
+      const k = (document.getElementById("eslesmeKod").value || "").trim().toLowerCase();
+      if(!k) return;
+      SRV.base = location.origin; SRV.key = k; MOD = "sunucu"; srvKaydet();
+      if(await srvPing()){ location.reload(); }
+      else{ MOD = "yerel"; srvUnut(); showToast("Anahtar kabul edilmedi — Mac'teki yazıyla karşılaştır"); }
+    });
+  }
+
   // ---------- init ----------
   (async function init(){
+    srvAyarla();
     try{
       await openDB();
     }catch(e){
@@ -1946,7 +2524,8 @@
     }
     // liste boş ama güvenlik yedeği doluysa (kayıt dosyası kaybolmuş demektir) yedekten dön;
     // silinen soruları geri getirmemek için sadece fotoğrafı hâlâ duran kayıtlar alınır
-    if(INDEX.length === 0){
+    // (sunucu modunda gerekmez: asıl liste ve günlük yedekleri Mac'te duruyor)
+    if(INDEX.length === 0 && MOD === "yerel"){
       try{
         const bak = await kvGet("hata_index_backup");
         if(Array.isArray(bak) && bak.length){
@@ -1963,12 +2542,37 @@
       }catch(e){}
     }
     if(migrateSubjects()) await saveIndex(INDEX);
-    if(INDEX.length){ try{ await kvSet("hata_index_backup", INDEX); }catch(e){} }
+    if(INDEX.length && MOD === "yerel"){ try{ await kvSet("hata_index_backup", INDEX); }catch(e){} }
     render();
     checkOrphans(false);
     setupInstallHint();
     if("serviceWorker" in navigator && location.protocol.indexOf("http") === 0){
       navigator.serviceWorker.register("./sw.js").catch(function(){});
+    }
+
+    if(MOD === "sunucu"){
+      durumGoster();
+      document.getElementById("srvPill").addEventListener("click", async function(){
+        // anahtar tutmuyorsa (Mac'te veri klasörü yenilenmişse) yeniden eşleşme şansı ver
+        if(SRV.sonHata === "anahtar"){
+          const y = window.prompt("Mac'teki 8 haneli anahtar değişmiş görünüyor. Sunucu penceresindeki yeni anahtarı yaz:", "");
+          if(y){
+            SRV.key = y.trim().toLowerCase(); srvKaydet();
+            showToast((await srvPing()) ? "Eşleşme yenilendi ✓" : "Anahtar yine kabul edilmedi");
+          }
+          durumGoster();
+          return;
+        }
+        showToast(SRV.senk ? "Zaten eşitleniyor…" : "Mac aranıyor…");
+        const ok = await senkEt(false);
+        showToast(ok ? "Mac ile eşitlendi ✓" : "Mac'e ulaşılamadı — açık ve aynı Wi-Fi'da mı?");
+      });
+      senkEt(false);
+      window.addEventListener("online", function(){ senkGecikmeli(600); });
+      document.addEventListener("visibilitychange", function(){ if(!document.hidden) senkGecikmeli(400); });
+      setInterval(function(){ senkEt(true); }, 120000);
+    }else if(location.protocol.indexOf("http") === 0 && !INDEX.length && await sunucuSayfasiMi()){
+      eslesmeEkrani();
     }
   })();
 })();
