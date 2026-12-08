@@ -1770,11 +1770,20 @@
   // ---------- cevap bölümü (soru penceresinde) ----------
   // durum: "gizli" (tekrar sürüyor, gösterme) · "kapali" (düğmeyle açılır)
   //        "acik" (göster) · "basarisiz" (Çözemedim dendi, göster)
+  //        "kontrol" (tekrar sürerken kendi cevabını kontrol etmek için açtı)
   async function renderViewAnswer(entry, durum){
     const el = document.getElementById("viewAnswer");
     el.innerHTML = "";
-    if(durum === "gizli") return;
     const cid = cevapIdOf(entry);
+    if(durum === "gizli"){
+      // cevap kapalı kalır; çözdükten sonra isterse kendi cevabını kontrol edebilsin
+      if(cid){
+        el.innerHTML = '<div class="pick-row" style="margin:-4px 0 14px;">'+
+          '<button class="pick-link" id="peekAnswerBtn">🔑 Çözdün mü? Cevap anahtarına bak</button></div>';
+        document.getElementById("peekAnswerBtn").addEventListener("click", function(){ renderViewAnswer(entry, "kontrol"); });
+      }
+      return;
+    }
     if(!cid){
       el.innerHTML =
         '<div class="view-answer add"><div class="ttl">✅ Cevap / çözüm</div>'+
@@ -1792,11 +1801,14 @@
       return;
     }
     el.innerHTML =
-      '<div class="view-answer"><div class="ttl">'+(durum === "basarisiz" ? '📖 Cevap / çözüm' : '✅ Cevap / çözüm')+'</div>'+
+      '<div class="view-answer"><div class="ttl">'+
+        (durum === "basarisiz" ? '📖 Cevap / çözüm' : (durum === "kontrol" ? '🔑 Cevap anahtarı' : '✅ Cevap / çözüm'))+'</div>'+
       '<div class="yok" id="answerLoading">Yükleniyor…</div>'+
-      '<div class="pick-row"><button class="pick-link" data-a="cam">↻ Yeniden çek</button>'+
-      '<button class="pick-link" data-a="gal">🖼 Değiştir</button>'+
-      '<button class="pick-link" data-a="del">🗑 Kaldır</button></div></div>';
+      (durum === "kontrol"
+        ? '<div class="yok" style="margin-top:8px;">Seninki bununla aynıysa <b>"Doğru çözdüm"</b>, değilse <b>"Çözemedim"</b> seç.</div></div>'
+        : '<div class="pick-row"><button class="pick-link" data-a="cam">↻ Yeniden çek</button>'+
+          '<button class="pick-link" data-a="gal">🖼 Değiştir</button>'+
+          '<button class="pick-link" data-a="del">🗑 Kaldır</button></div></div>');
     wireAnswerLinks(el, entry.id);
     const photo = await loadPhoto(cid);
     if(activeEntryId !== entry.id) return;          // bu arada başka soru açıldıysa karışmasın
