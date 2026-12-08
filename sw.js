@@ -1,5 +1,5 @@
 /* Hata Defteri — service worker: uygulama kabuğunu önbelleğe alır, internetsiz çalıştırır */
-const CACHE = "hata-defteri-v11";
+const CACHE = "hata-defteri-v12";
 const PRECACHE = [
   "./",
   "./index.html",

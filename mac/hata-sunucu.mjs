@@ -189,6 +189,12 @@ function fotoCopeAt(id) {
   }
 }
 
+// sorunun cevap (cozum) fotografi: kayittaki "cevap" alani o fotografin kimligidir
+function cevapIdOf(e) {
+  const c = e && e.cevap;
+  return (typeof c === "string" && /^[A-Za-z0-9_-]+$/.test(c)) ? c : null;
+}
+
 // ---------- islemler (ops) ----------
 function girisBirlestir(eski, yeni) {
   if (!eski) return yeni;
@@ -216,9 +222,13 @@ function islemUygula(op) {
   }
   if (op.op === "del") {
     if (!op.id) return { ok: false, hata: "id yok" };
-    const once = STORE.index.length;
+    const silinen = STORE.index.find(x => x.id === op.id);
     STORE.index = STORE.index.filter(x => x.id !== op.id);
-    if (STORE.index.length !== once) fotoCopeAt(op.id);
+    if (silinen) {
+      fotoCopeAt(op.id);
+      const c = cevapIdOf(silinen);           // soruya bagli cevap fotografi da gitsin
+      if (c) fotoCopeAt(c);
+    }
     return { ok: true };
   }
   return { ok: false, hata: "bilinmeyen islem: " + op.op };
@@ -321,13 +331,16 @@ function yedegiAkit(res) {
     ',"count":' + STORE.index.length + ',"index":' + JSON.stringify(STORE.index) + ',"photos":{');
   let ilk = true;
   for (const e of STORE.index) {
-    const y = fotoBul(F.foto, e.id);
-    if (!y) continue;
-    let b;
-    try { b = fs.readFileSync(y); } catch (err) { continue; }
-    const tur = y.endsWith(".png") ? "image/png" : (y.endsWith(".webp") ? "image/webp" : "image/jpeg");
-    res.write((ilk ? "" : ",") + JSON.stringify(e.id) + ':"data:' + tur + ';base64,' + b.toString("base64") + '"');
-    ilk = false;
+    for (const id of [e.id, cevapIdOf(e)]) {   // soru + (varsa) cevap fotografi
+      if (!id) continue;
+      const y = fotoBul(F.foto, id);
+      if (!y) continue;
+      let b;
+      try { b = fs.readFileSync(y); } catch (err) { continue; }
+      const tur = y.endsWith(".png") ? "image/png" : (y.endsWith(".webp") ? "image/webp" : "image/jpeg");
+      res.write((ilk ? "" : ",") + JSON.stringify(id) + ':"data:' + tur + ';base64,' + b.toString("base64") + '"');
+      ilk = false;
+    }
   }
   res.end("}}");
 }

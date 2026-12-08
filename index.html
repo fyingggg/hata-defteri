@@ -362,6 +362,39 @@
   }
   .toast.show{opacity:1; transform:translateX(-50%) translateY(-6px);}
 
+  /* ---- cevap (çözüm) fotoğrafı ---- */
+  .answer-block{border:1px solid rgba(78,145,102,0.45); background:rgba(78,145,102,0.07); border-radius:var(--radius); padding:12px 12px 4px; margin:0 0 14px;}
+  .answer-head{font-size:0.86rem; font-weight:700; color:var(--sage); margin-bottom:8px;}
+  .answer-head span{font-weight:500; color:var(--text-muted-2);}
+  .answer-zone{border:2px dashed rgba(78,145,102,0.5); border-radius:12px; padding:16px; text-align:center; cursor:pointer; color:var(--text-muted-2); font-size:0.88rem; margin-bottom:8px;}
+  .answer-zone b{color:var(--sage);}
+  .answer-block .preview-wrap{border-color:rgba(78,145,102,0.45); margin-bottom:6px;}
+  .answer-block .preview-wrap img{max-height:220px;}
+  .answer-block .pick-row{margin-bottom:8px;}
+  .view-answer{margin:0 0 16px; padding:12px; border-radius:var(--radius); background:rgba(78,145,102,0.08); border:1px solid rgba(78,145,102,0.45);}
+  .view-answer .ttl{font-size:0.9rem; font-weight:700; color:var(--sage); margin-bottom:8px;}
+  .view-answer img{width:100%; border-radius:10px; max-height:52vh; object-fit:contain; background:#000; cursor:zoom-in; display:block;}
+  .view-answer .yok{font-size:0.84rem; color:var(--text-muted-2); line-height:1.5;}
+  .view-answer .pick-row{margin:10px 0 0;}
+  .view-answer.add{background:transparent; border-style:dashed;}
+  .badge.cevap{background:rgba(78,145,102,0.10); color:var(--sage); border-color:rgba(78,145,102,0.35);}
+  .qcam.cevap-modu .qcam-frame{border-color:#5FD08A; border-width:2.5px;}
+  .qcam-tag{position:absolute; top:-30px; left:0; font-family:'IBM Plex Mono',monospace; font-size:0.72rem; font-weight:700;
+    letter-spacing:0.06em; padding:4px 9px; border-radius:6px; background:var(--amber); color:var(--amber-ink);}
+  .qcam.cevap-modu .qcam-tag{background:#5FD08A; color:#0F1A11;}
+  .qcam-ans{
+    position:absolute; left:50%; transform:translateX(-50%); bottom:calc(178px + env(safe-area-inset-bottom)); z-index:3;
+    background:#5FD08A; color:#0F1A11; border:none; border-radius:999px; padding:10px 18px; font-family:'Inter',sans-serif;
+    font-size:0.86rem; font-weight:700; box-shadow:0 4px 14px rgba(0,0,0,0.45); cursor:pointer; white-space:nowrap;
+  }
+  .qcam-ans.atla{background:rgba(0,0,0,0.55); color:#fff; border:1px solid rgba(255,255,255,0.35);}
+  .qcam-auto{
+    position:absolute; top:calc(60px + env(safe-area-inset-top)); left:12px; z-index:6;
+    background:rgba(0,0,0,0.45); color:#eee; border:1px solid rgba(255,255,255,0.3); border-radius:999px;
+    padding:6px 12px; font-family:'Inter',sans-serif; font-size:0.74rem; font-weight:600; cursor:pointer;
+  }
+  .qcam-auto.on{background:#5FD08A; color:#0F1A11; border-color:#5FD08A;}
+
   @media (prefers-reduced-motion:reduce){
     .card, .fab, .toast{transition:none;}
   }
@@ -417,6 +450,19 @@
       <button class="pick-link" id="galleryBtn">🖼 Galeriden seç</button>
     </div>
 
+    <div class="answer-block" id="answerBlock">
+      <div class="answer-head">✅ Cevap / çözüm fotoğrafı <span>(opsiyonel — sonra da eklenebilir)</span></div>
+      <div class="answer-zone" id="answerZone">📷 <b>Cevabını çek</b> — tekrarda "Çözemedim" dersen bu çıkar</div>
+      <div class="preview-wrap hidden" id="answerPreviewWrap">
+        <img id="answerPreviewImg" alt="Cevap önizlemesi">
+      </div>
+      <div class="pick-row">
+        <button class="pick-link hidden" id="answerRetakeBtn">↻ Yeniden çek</button>
+        <button class="pick-link hidden" id="answerRemoveBtn">✕ Kaldır</button>
+        <button class="pick-link" id="answerGalleryBtn">🖼 Galeriden seç</button>
+      </div>
+    </div>
+
     <div class="chip-row" id="subjectChips">
       <button class="chip" data-subj="Matematik">Matematik</button>
       <button class="chip" data-subj="Fizik">Fizik</button>
@@ -442,6 +488,7 @@
     <p class="zoom-hint">büyütmek için fotoğrafa dokun</p>
     <div class="due-line" id="viewDueLine"></div>
     <p class="sub" id="viewNote" style="margin-top:-10px;"></p>
+    <div id="viewAnswer"></div>
     <div class="btn-row" id="viewActions"></div>
     <div class="btn-row" style="margin-top:10px;">
       <button class="btn btn-secondary" id="closeView">Kapat</button>
@@ -455,12 +502,15 @@
   <video id="qcamVideo" autoplay playsinline muted></video>
   <div class="qcam-frame" id="qcamFrame">
     <div class="crop-grid"></div>
+    <span class="qcam-tag" id="qcamTag">SORU</span>
     <button class="qcam-handle" id="qcamHandle" aria-label="Çerçeve yüksekliğini ayarla">⇕</button>
   </div>
   <div class="qcam-top">
     <button class="qcam-close" id="qcamClose" aria-label="Kapat">✕</button>
     <div class="qcam-subjects" id="qcamSubjects"></div>
   </div>
+  <button class="qcam-auto" id="qcamAuto" type="button">🔁 Her sorudan sonra cevap: KAPALI</button>
+  <button class="qcam-ans hidden" id="qcamAns" type="button"></button>
   <p class="qcam-tip" id="qcamTip">Soruyu yatay çerçeveye sığdır ve çek — her çekim otomatik eklenir. Yükseklik ⇕ ile ayarlanır.</p>
   <div class="qcam-bottom">
     <div class="qcam-count" id="qcamCount"></div>
@@ -813,7 +863,11 @@
     const set = {};
     INDEX.forEach(function(e){
       ["d1","d7","d30"].forEach(function(k){
-        if(e.done && !e.done[k] && e.due && e.due[k] <= sinir) set[e.id] = true;
+        if(e.done && !e.done[k] && e.due && e.due[k] <= sinir){
+          set[e.id] = true;
+          const c = cevapIdOf(e);
+          if(c) set[c] = true;               // cevabı da dışarıda açılabilsin
+        }
       });
     });
     return set;
@@ -981,6 +1035,16 @@
     if(isNaN(d.getTime())) return null;
     return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
   }
+  // ---------- cevap (çözüm) fotoğrafı ----------
+  // Cevap, sorunun kaydına "cevap" alanıyla bağlanır: içinde cevap fotoğrafının kimliği durur
+  // (ör. e1733..._cm4x2k). Fotoğraf, soru fotoğraflarıyla aynı yolla saklanır/eşitlenir;
+  // her değişiklikte yeni kimlik alır ki başka cihazdaki eski kopya yanlışlıkla gösterilmesin.
+  function cevapIdOf(e){
+    const c = e && e.cevap;
+    return (typeof c === "string" && /^[A-Za-z0-9_-]+$/.test(c)) ? c : null;
+  }
+  function yeniCevapId(id){ return id + "_c" + Date.now().toString(36); }
+
   async function findOrphanPhotoIds(){
     const keys = await kvKeys();
     const have = {};
@@ -989,6 +1053,7 @@
     keys.forEach(function(k){
       if(typeof k === "string" && k.indexOf("hata_photo_") === 0){
         const id = k.slice("hata_photo_".length);
+        if(id.indexOf("_") >= 0) return;     // cevap fotoğrafı: soru değil, kurtarılmaz
         if(!have[id]) ids.push(id);
       }
     });
@@ -1110,6 +1175,8 @@
   let pendingImage = null;
   let pendingSource = null;
   let pendingSubject = "";
+  let pendingAnswer = null;
+  let pickCb = null;      // seçilen fotoğraf kırpılınca nereye gidecek (soru / cevap)
   let activeEntryId = null;
   let activeInterval = null;
 
@@ -1400,7 +1467,8 @@
           '<img class="thumb-sm" src="'+(photo||"")+'" alt="">'+
           '<div class="info"><div class="note">'+escapeHtml(entry.note || (entry.subject || "Not eklenmedi"))+'</div>'+
           '<div class="date">'+displayDate(entry.dateCaptured)+(entry.subject ? ' · '+escapeHtml(entry.subject) : '')+'</div>'+
-          '<div class="badges">'+badgeHtml("d1")+badgeHtml("d7")+badgeHtml("d30")+'</div></div>'+
+          '<div class="badges">'+badgeHtml("d1")+badgeHtml("d7")+badgeHtml("d30")+
+          (cevapIdOf(entry) ? '<span class="badge cevap">cevap ✓</span>' : '')+'</div></div>'+
           '<button class="del-btn" aria-label="Sil">✕</button>';
         row.querySelector(".info").addEventListener("click", ()=> openView(entry.id, null));
         row.querySelector(".thumb-sm").addEventListener("click", ()=> openView(entry.id, null));
@@ -1623,6 +1691,8 @@
     const dueLine = document.getElementById("viewDueLine");
     const actionsEl = document.getElementById("viewActions");
     actionsEl.innerHTML = "";
+    // tekrar sırasında önce sadece soru görünür; cevap "Çözemedim" denince açılır
+    renderViewAnswer(entry, k ? "gizli" : "kapali");
 
     if(k){
       const overdue = entry.due[k] < today;
@@ -1677,16 +1747,127 @@
     entry.fails = (entry.fails || 0) + 1;
     entry.failedOn = todayStr();
     await saveIndex(INDEX);
-    closeViewModal();
     showToast("Sorun değil — yarın tekrar karşına çıkacak 💪");
+    render();
+    // pencere kapanmaz: şimdi cevap anahtarı / çözüm açılır
+    if(activeEntryId !== id) return;
+    activeInterval = null;
+    document.getElementById("viewDueLine").innerHTML =
+      '<span class="stamp overdue">YARIN YİNE 💪</span><span>Cevaba bak, nerede takıldığını gör.</span>';
+    renderViewAnswer(entry, "basarisiz");
+    const actionsEl = document.getElementById("viewActions");
+    actionsEl.innerHTML = "";
+    const okBtn = document.createElement("button");
+    okBtn.className = "btn btn-primary";
+    okBtn.textContent = "Anladım, kapat";
+    okBtn.addEventListener("click", closeViewModal);
+    actionsEl.appendChild(okBtn);
+    const sheet = document.querySelector("#viewModal .sheet");
+    const va = document.getElementById("viewAnswer");
+    if(sheet && va) setTimeout(function(){ try{ va.scrollIntoView({ behavior:"smooth", block:"start" }); }catch(e){} }, 60);
+  }
+
+  // ---------- cevap bölümü (soru penceresinde) ----------
+  // durum: "gizli" (tekrar sürüyor, gösterme) · "kapali" (düğmeyle açılır)
+  //        "acik" (göster) · "basarisiz" (Çözemedim dendi, göster)
+  async function renderViewAnswer(entry, durum){
+    const el = document.getElementById("viewAnswer");
+    el.innerHTML = "";
+    if(durum === "gizli") return;
+    const cid = cevapIdOf(entry);
+    if(!cid){
+      el.innerHTML =
+        '<div class="view-answer add"><div class="ttl">✅ Cevap / çözüm</div>'+
+        '<div class="yok">'+(durum === "basarisiz"
+          ? 'Bu sorunun cevabı henüz eklenmemiş. Şimdi cevap anahtarının ya da çözümün fotoğrafını eklersen bir dahaki sefere <b>"Çözemedim"</b> deyince karşına çıkar.'
+          : 'Cevabı eklenmemiş. Eklersen tekrarda <b>"Çözemedim"</b> dediğinde karşına çıkar.')+'</div>'+
+        '<div class="pick-row"><button class="pick-link" data-a="cam">📷 Cevabı çek</button>'+
+        '<button class="pick-link" data-a="gal">🖼 Galeriden seç</button></div></div>';
+      wireAnswerLinks(el, entry.id);
+      return;
+    }
+    if(durum === "kapali"){
+      el.innerHTML = '<button class="btn btn-secondary" id="showAnswerBtn" style="width:100%;margin-bottom:16px;">👀 Cevabı göster</button>';
+      document.getElementById("showAnswerBtn").addEventListener("click", function(){ renderViewAnswer(entry, "acik"); });
+      return;
+    }
+    el.innerHTML =
+      '<div class="view-answer"><div class="ttl">'+(durum === "basarisiz" ? '📖 Cevap / çözüm' : '✅ Cevap / çözüm')+'</div>'+
+      '<div class="yok" id="answerLoading">Yükleniyor…</div>'+
+      '<div class="pick-row"><button class="pick-link" data-a="cam">↻ Yeniden çek</button>'+
+      '<button class="pick-link" data-a="gal">🖼 Değiştir</button>'+
+      '<button class="pick-link" data-a="del">🗑 Kaldır</button></div></div>';
+    wireAnswerLinks(el, entry.id);
+    const photo = await loadPhoto(cid);
+    if(activeEntryId !== entry.id) return;          // bu arada başka soru açıldıysa karışmasın
+    const yer = document.getElementById("answerLoading");
+    if(!yer) return;
+    if(photo){
+      const img = document.createElement("img");
+      img.alt = "Cevap fotoğrafı";
+      img.src = photo;
+      img.addEventListener("click", function(){ lightboxAc(photo); });
+      yer.replaceWith(img);
+    }else{
+      yer.textContent = MOD === "sunucu"
+        ? "Cevap fotoğrafı şu an açılamadı — Mac'e bağlanınca görünür."
+        : "Cevap fotoğrafı bulunamadı. Yeniden çekebilirsin.";
+    }
+  }
+
+  function wireAnswerLinks(el, id){
+    el.querySelectorAll("[data-a]").forEach(function(b){
+      b.addEventListener("click", function(){
+        const a = b.dataset.a;
+        if(a === "del"){ cevapKaldir(id); return; }
+        pickCb = function(result){
+          if(result) cevapEkle(id, result);
+        };
+        (a === "cam" ? cameraInput : galleryInput).click();
+      });
+    });
+  }
+
+  async function cevapEkle(id, dataUrl){
+    const entry = INDEX.find(e=>e.id===id);
+    if(!entry) return false;
+    const eski = cevapIdOf(entry);
+    const cid = yeniCevapId(id);
+    if(!(await savePhoto(cid, dataUrl))){ showToast("Cevap kaydedilemedi, tekrar dene"); return false; }
+    entry.cevap = cid;
+    if(!(await saveIndex(INDEX))){
+      if(eski) entry.cevap = eski; else delete entry.cevap;
+      await deletePhotoKey(cid);
+      showToast("Cevap kaydedilemedi, tekrar dene");
+      return false;
+    }
+    if(eski) await deletePhotoKey(eski);
+    showToast("Cevap soruya eklendi ✅");
+    if(activeEntryId === id) renderViewAnswer(entry, "acik");
+    render();
+    return true;
+  }
+
+  async function cevapKaldir(id){
+    const entry = INDEX.find(e=>e.id===id);
+    const cid = cevapIdOf(entry);
+    if(!cid) return;
+    if(!window.confirm("Bu sorunun cevap fotoğrafı kaldırılsın mı? (Soru kalır.)")) return;
+    entry.cevap = "";
+    await saveIndex(INDEX);
+    await deletePhotoKey(cid);
+    showToast("Cevap kaldırıldı");
+    if(activeEntryId === id) renderViewAnswer(entry, "acik");
     render();
   }
 
   async function removeEntry(id){
     if(!window.confirm("Bu soru ve fotoğrafı silinsin mi?")) return;
+    const cid = cevapIdOf(INDEX.find(e=>e.id===id));
     INDEX = INDEX.filter(e=>e.id!==id);
     await saveIndex(INDEX);
     await deletePhotoKey(id);
+    if(cid) await deletePhotoKey(cid);
     showToast("Kayıt silindi");
     closeViewModal();
     render();
@@ -1695,12 +1876,15 @@
   // ---------- fullscreen photo ----------
   const lightbox = document.getElementById("lightbox");
   const lightboxImg = document.getElementById("lightboxImg");
-  document.getElementById("viewPhoto").addEventListener("click", function(){
-    if(!this.src) return;
-    lightboxImg.src = this.src;
+  function lightboxAc(src){
+    if(!src) return;
+    lightboxImg.src = src;
     lightboxImg.classList.remove("zoomed");
     lightbox.classList.remove("hidden");
     document.body.classList.add("no-scroll");
+  }
+  document.getElementById("viewPhoto").addEventListener("click", function(){
+    if(this.src) lightboxAc(this.src);
   });
   lightboxImg.addEventListener("click", function(){
     this.classList.toggle("zoomed");
@@ -1722,9 +1906,29 @@
   const cropAgainBtn = document.getElementById("cropAgainBtn");
   const saveAddBtn = document.getElementById("saveAdd");
   const noteInput = document.getElementById("noteInput");
+  const answerBlock = document.getElementById("answerBlock");
+  const answerZone = document.getElementById("answerZone");
+  const answerPreviewWrap = document.getElementById("answerPreviewWrap");
+  const answerPreviewImg = document.getElementById("answerPreviewImg");
+  const answerRetakeBtn = document.getElementById("answerRetakeBtn");
+  const answerRemoveBtn = document.getElementById("answerRemoveBtn");
+
+  function setPendingAnswer(dataUrl){
+    pendingAnswer = dataUrl || null;
+    answerPreviewImg.src = pendingAnswer || "";
+    answerPreviewWrap.classList.toggle("hidden", !pendingAnswer);
+    answerZone.classList.toggle("hidden", !!pendingAnswer);
+    answerRetakeBtn.classList.toggle("hidden", !pendingAnswer);
+    answerRemoveBtn.classList.toggle("hidden", !pendingAnswer);
+  }
+  function applyAnswerCrop(result){
+    if(result) setPendingAnswer(result);
+  }
 
   function openAddModal(){
     pendingImage = null; pendingSource = null; pendingSubject = "";
+    setPendingAnswer(null);
+    answerBlock.classList.add("hidden");       // önce soru, sonra cevap
     previewWrap.classList.add("hidden");
     retakeBtn.classList.add("hidden");
     cropAgainBtn.classList.add("hidden");
@@ -1736,7 +1940,7 @@
   }
   function closeAddModal(){ addModal.classList.add("hidden"); }
 
-  function applyCropResult(result){
+  function applyCropResult(result, src){
     if(result === null){
       // kırpmadan vazgeçti: elde önceki fotoğraf yoksa çekim ekranına dön
       if(!pendingImage){
@@ -1749,6 +1953,8 @@
       return;
     }
     pendingImage = result;
+    if(src) pendingSource = src; // döndürülmüşse "yeniden kırp" da döndürülmüş halden açılsın
+    answerBlock.classList.remove("hidden");
     previewImg.src = result;
     previewWrap.classList.remove("hidden");
     captureZone.classList.add("hidden");
@@ -1760,21 +1966,28 @@
   async function handlePickedFile(input){
     const file = input.files && input.files[0];
     if(!file) return;
+    const cb = pickCb || applyCropResult;
     try{
       // kırpma için yüksek çözünürlüklü çalışma kopyası
       const working = await compressImage(file, 2200, 0.9);
-      pendingSource = working;
-      openCropper(working, applyCropResult);
+      if(cb === applyCropResult) pendingSource = working;
+      openCropper(working, cb);
     }catch(e){
       showToast("Fotoğraf işlenemedi, tekrar dene");
     }
     input.value = "";
   }
 
-  captureZone.addEventListener("click", ()=> cameraInput.click());
-  retakeBtn.addEventListener("click", ()=> cameraInput.click());
+  function soruSec(input){ pickCb = applyCropResult; input.click(); }
+  function cevapSec(input){ pickCb = applyAnswerCrop; input.click(); }
+  captureZone.addEventListener("click", ()=> soruSec(cameraInput));
+  retakeBtn.addEventListener("click", ()=> soruSec(cameraInput));
   cropAgainBtn.addEventListener("click", ()=>{ if(pendingSource) openCropper(pendingSource, applyCropResult); });
-  document.getElementById("galleryBtn").addEventListener("click", ()=> galleryInput.click());
+  document.getElementById("galleryBtn").addEventListener("click", ()=> soruSec(galleryInput));
+  answerZone.addEventListener("click", ()=> cevapSec(cameraInput));
+  answerRetakeBtn.addEventListener("click", ()=> cevapSec(cameraInput));
+  document.getElementById("answerGalleryBtn").addEventListener("click", ()=> cevapSec(galleryInput));
+  answerRemoveBtn.addEventListener("click", ()=> setPendingAnswer(null));
   cameraInput.addEventListener("change", ()=> handlePickedFile(cameraInput));
   galleryInput.addEventListener("change", ()=> handlePickedFile(galleryInput));
 
@@ -1897,9 +2110,8 @@
       const ctx = c.getContext("2d");
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
       const result = c.toDataURL("image/jpeg", 0.76);
-      pendingSource = cropSrc; // döndürülmüşse "yeniden kırp" da döndürülmüş halden açılsın
       closeCropper();
-      if(cropCb) cropCb(result);
+      if(cropCb) cropCb(result, cropSrc);
     };
     img.src = cropSrc;
   });
@@ -1911,7 +2123,52 @@
   const qcamCount = document.getElementById("qcamCount");
   const qcamUndoBtn = document.getElementById("qcamUndo");
   const QSUBJECTS = ["Matematik","Fizik","Kimya","Biyoloji","Türkçe","Sosyal"];
-  let qcamStream = null, qcamSubject = "", qcamAdded = [];
+  let qcamStream = null, qcamSubject = "", qcamAdded = [];   // qcamAdded: {id, tip:"soru"|"cevap", qid}
+  // soru → cevap: "cevap" modundayken çekilen kare son sorunun cevabı olarak ona bağlanır
+  let qcamMode = "soru", qcamLastQ = null, qcamCevapli = {}, qcamBekleyen = {};
+  let qcamOto = false;
+  try{ qcamOto = localStorage.getItem("hd_qcamCevap") === "1"; }catch(e){}
+  const qcamAnsBtn = document.getElementById("qcamAns");
+  const qcamAutoBtn = document.getElementById("qcamAuto");
+
+  function qcamAutoEtiket(){
+    qcamAutoBtn.textContent = "🔁 Her sorudan sonra cevap: " + (qcamOto ? "AÇIK" : "KAPALI");
+    qcamAutoBtn.classList.toggle("on", qcamOto);
+  }
+  function qcamModAyarla(mod){
+    qcamMode = mod;
+    qcamEl.classList.toggle("cevap-modu", mod === "cevap");
+    document.getElementById("qcamTag").textContent = mod === "cevap" ? "CEVAP ✅" : "SORU";
+    updateQcamReady();
+    qcamAnsGuncelle();
+  }
+  function qcamAnsGuncelle(){
+    if(qcamMode === "cevap"){
+      qcamAnsBtn.textContent = "⏭ Cevabı atla";
+      qcamAnsBtn.classList.add("atla");
+      qcamAnsBtn.classList.remove("hidden");
+    }else if(qcamLastQ && !qcamCevapli[qcamLastQ]){
+      qcamAnsBtn.textContent = "✅ Bu sorunun cevabını çek";
+      qcamAnsBtn.classList.remove("atla");
+      qcamAnsBtn.classList.remove("hidden");
+    }else{
+      qcamAnsBtn.classList.add("hidden");
+    }
+  }
+  function qcamSonSoru(){
+    for(let i = qcamAdded.length - 1; i >= 0; i--) if(qcamAdded[i].tip === "soru") return qcamAdded[i].id;
+    return null;
+  }
+  qcamAnsBtn.addEventListener("click", function(){
+    if(qcamMode === "cevap") qcamModAyarla("soru");
+    else if(qcamLastQ) qcamModAyarla("cevap");
+  });
+  qcamAutoBtn.addEventListener("click", function(){
+    qcamOto = !qcamOto;
+    try{ localStorage.setItem("hd_qcamCevap", qcamOto ? "1" : "0"); }catch(e){}
+    qcamAutoEtiket();
+    showToast(qcamOto ? "Her sorudan sonra cevabını çekeceksin ✅" : "Cevap çekimi isteğe bağlı");
+  });
 
   (function buildQcamChips(){
     const wrap = document.getElementById("qcamSubjects");
@@ -1932,7 +2189,10 @@
   function updateQcamReady(){
     const tip = document.getElementById("qcamTip");
     const sh = document.getElementById("qcamShutter");
-    if(!qcamSubject){
+    if(qcamMode === "cevap"){
+      if(tip) tip.textContent = "✅ Şimdi bu sorunun CEVABINI / çözümünü çek — soruya bağlanacak";
+      if(sh) sh.classList.remove("dim");
+    }else if(!qcamSubject){
       if(tip) tip.textContent = "👆 Önce üstten ders seç — sonra soruyu çerçeveye alıp çek";
       if(sh) sh.classList.add("dim");
     }else{
@@ -1954,6 +2214,9 @@
 
   async function openQcam(){
     qcamAdded = [];
+    qcamLastQ = null; qcamCevapli = {}; qcamBekleyen = {};
+    qcamAutoEtiket();
+    qcamModAyarla("soru");
     updateQcamCount();
     qcamUndoBtn.classList.add("hidden");
     document.getElementById("qcamError").classList.add("hidden");
@@ -1985,8 +2248,10 @@
     qcamVideo.srcObject = null;
     qcamEl.classList.add("hidden");
     document.body.classList.remove("no-scroll");
+    const soruN = qcamAdded.filter(function(x){ return x.tip === "soru"; }).length;
+    const cevapN = qcamAdded.length - soruN;
     if(qcamAdded.length){
-      showToast(qcamAdded.length + " soru eklendi 🎉 İlk tekrarları yarın");
+      showToast(soruN + " soru" + (cevapN ? " · " + cevapN + " cevap" : "") + " eklendi 🎉 İlk tekrarları yarın");
       currentView = "all";
       document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active", t.dataset.view==="all"));
       render();
@@ -1994,7 +2259,9 @@
   }
 
   function updateQcamCount(){
-    qcamCount.textContent = qcamAdded.length ? (qcamAdded.length + " eklendi") : "";
+    const soruN = qcamAdded.filter(function(x){ return x.tip === "soru"; }).length;
+    const cevapN = qcamAdded.length - soruN;
+    qcamCount.textContent = qcamAdded.length ? (soruN + " soru" + (cevapN ? " · " + cevapN + " cevap" : "")) : "";
   }
 
   function qcamFlash(){
@@ -2003,8 +2270,7 @@
     setTimeout(function(){ f.classList.remove("on"); }, 130);
   }
 
-  async function addQuickEntry(dataUrl){
-    const id = "e" + Date.now() + Math.floor(Math.random()*1000);
+  async function addQuickEntry(id, dataUrl){
     const today = todayStr();
     const entry = {
       id: id, dateCaptured: today, subject: qcamSubject, note: "",
@@ -2016,19 +2282,48 @@
     INDEX.push(entry);
     const idxOk = await saveIndex(INDEX);
     if(photoOk && idxOk){
-      qcamAdded.push(id);
+      qcamAdded.push({ id:id, tip:"soru" });
       updateQcamCount();
       qcamUndoBtn.classList.remove("hidden");
-    }else{
-      INDEX = INDEX.filter(e=>e.id!==id);
-      await deletePhotoKey(id);
-      showToast("Kaydedilemedi, tekrar dene");
+      return true;
     }
+    INDEX = INDEX.filter(e=>e.id!==id);
+    await deletePhotoKey(id);
+    showToast("Kaydedilemedi, tekrar dene");
+    if(qcamLastQ === id){
+      qcamLastQ = qcamSonSoru();
+      if(qcamMode === "cevap") qcamModAyarla("soru"); else qcamAnsGuncelle();
+    }
+    return false;
+  }
+
+  // cevap karesini, çekildiği sıradaki son soruya bağla
+  async function addQuickAnswer(qid, dataUrl){
+    const soruOk = await (qcamBekleyen[qid] || Promise.resolve(true));
+    const entry = INDEX.find(e=>e.id===qid);
+    if(!soruOk || !entry){ delete qcamCevapli[qid]; qcamAnsGuncelle(); return; }
+    const cid = yeniCevapId(qid);
+    if(!(await savePhoto(cid, dataUrl))){
+      delete qcamCevapli[qid]; qcamAnsGuncelle();
+      showToast("Cevap kaydedilemedi, tekrar dene");
+      return;
+    }
+    entry.cevap = cid;
+    if(!(await saveIndex(INDEX))){
+      delete entry.cevap;
+      await deletePhotoKey(cid);
+      delete qcamCevapli[qid]; qcamAnsGuncelle();
+      showToast("Cevap kaydedilemedi, tekrar dene");
+      return;
+    }
+    qcamAdded.push({ id:cid, tip:"cevap", qid:qid });
+    updateQcamCount();
+    qcamUndoBtn.classList.remove("hidden");
   }
 
   document.getElementById("qcamShutter").addEventListener("click", function(){
     if(!qcamStream) return;
-    if(!qcamSubject){
+    if(qcamMode === "soru" && !qcamSubject){
       showToast("Önce üstten ders seç 👆");
       const w = document.getElementById("qcamSubjects");
       w.classList.remove("attn"); void w.offsetWidth; w.classList.add("attn");
@@ -2053,18 +2348,43 @@
     c.height = Math.max(1, Math.round(sh * k));
     c.getContext("2d").drawImage(qcamVideo, sx, sy, sw, sh, 0, 0, c.width, c.height);
     qcamFlash();
-    addQuickEntry(c.toDataURL("image/jpeg", 0.8));
+    const kare = c.toDataURL("image/jpeg", 0.8);
+    if(qcamMode === "cevap" && qcamLastQ){
+      const qid = qcamLastQ;
+      qcamCevapli[qid] = true;
+      qcamModAyarla("soru");
+      addQuickAnswer(qid, kare);
+    }else{
+      const id = "e" + Date.now() + Math.floor(Math.random()*1000);
+      qcamLastQ = id;
+      qcamBekleyen[id] = addQuickEntry(id, kare);
+      if(qcamOto) qcamModAyarla("cevap"); else qcamAnsGuncelle();
+    }
   });
 
   qcamUndoBtn.addEventListener("click", async function(){
-    const id = qcamAdded.pop();
-    if(!id) return;
-    INDEX = INDEX.filter(e=>e.id!==id);
-    await saveIndex(INDEX);
-    await deletePhotoKey(id);
+    const son = qcamAdded.pop();
+    if(!son) return;
+    if(son.tip === "cevap"){
+      const entry = INDEX.find(e=>e.id===son.qid);
+      if(entry && entry.cevap === son.id){ delete entry.cevap; await saveIndex(INDEX); }
+      await deletePhotoKey(son.id);
+      delete qcamCevapli[son.qid];
+      qcamLastQ = son.qid;
+      qcamModAyarla("cevap");                  // cevabı yeniden çekebilsin (istemezse "atla")
+      showToast("Son cevap silindi");
+    }else{
+      const cid = cevapIdOf(INDEX.find(e=>e.id===son.id));
+      INDEX = INDEX.filter(e=>e.id!==son.id);
+      await saveIndex(INDEX);
+      await deletePhotoKey(son.id);
+      if(cid) await deletePhotoKey(cid);
+      qcamLastQ = qcamSonSoru();
+      qcamModAyarla("soru");
+      showToast("Son soru silindi");
+    }
     updateQcamCount();
     if(!qcamAdded.length) qcamUndoBtn.classList.add("hidden");
-    showToast("Son çekim silindi");
   });
 
   document.getElementById("qcamClose").addEventListener("click", closeQcam);
@@ -2135,11 +2455,18 @@
     };
     const photoOk = await savePhoto(id, pendingImage);
     if(photoOk) await saveThumbFor(id, pendingImage);
+    let cevapHata = false;
+    if(photoOk && pendingAnswer){
+      const cid = yeniCevapId(id);
+      if(await savePhoto(cid, pendingAnswer)) entry.cevap = cid;
+      else cevapHata = true;
+    }
     INDEX.push(entry);
     const idxOk = await saveIndex(INDEX);
     saveAddBtn.textContent = "Kaydet";
     if(photoOk && idxOk){
-      showToast("Kaydedildi — ilk tekrar " + displayDate(entry.due.d1));
+      showToast(cevapHata ? "Soru kaydedildi ama cevap kaydedilemedi — sonra ekleyebilirsin"
+        : (entry.cevap ? "Soru + cevap kaydedildi — ilk tekrar " : "Kaydedildi — ilk tekrar ") + displayDate(entry.due.d1));
       closeAddModal();
       currentView = "today";
       document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active", t.dataset.view==="today"));
@@ -2147,6 +2474,7 @@
     }else{
       INDEX = INDEX.filter(e2=>e2.id!==id);
       await deletePhotoKey(id);
+      if(entry.cevap) await deletePhotoKey(entry.cevap);
       showToast("Kaydedilemedi, tekrar dene");
       saveAddBtn.disabled = false;
     }
@@ -2187,6 +2515,9 @@
       parts.push((first ? "" : ",") + JSON.stringify(e.id) + ":" + JSON.stringify(p));
       first = false;
       withPhoto++;
+      const cid = cevapIdOf(e);
+      const cp = cid ? await loadPhoto(cid) : null;
+      if(cp) parts.push("," + JSON.stringify(cid) + ":" + JSON.stringify(cp));
     }
     parts.push("}}");
     return {
@@ -2294,7 +2625,11 @@
     for(let i = 0; i < liste.length; i += PARCA){
       const dilim = liste.slice(i, i + PARCA);
       const p = {};
-      dilim.forEach(function(e){ if(fotolar[e.id]) p[e.id] = fotolar[e.id]; });
+      dilim.forEach(function(e){
+        if(fotolar[e.id]) p[e.id] = fotolar[e.id];
+        const cid = cevapIdOf(e);
+        if(cid && fotolar[cid]) p[cid] = fotolar[cid];
+      });
       const r = await (await srvFetch("/api/import", {
         method:"POST", headers:{ "Content-Type":"application/json" },
         body: JSON.stringify({ index: dilim, photos: p })
@@ -2335,6 +2670,9 @@
         else INDEX.push(entry);
         const p = data.photos && data.photos[entry.id];
         if(p){ await savePhoto(entry.id, p); photoCount++; }
+        const cid = cevapIdOf(entry);
+        const cp = cid && data.photos && data.photos[cid];
+        if(cp) await savePhoto(cid, cp);
         count++;
       }
       migrateSubjects(); // eski formattan gelen yedeklerde ders alanını tamamla
@@ -2408,6 +2746,9 @@
       if(!p) continue;
       const name = "hata-" + (e.subject || "soru") + "-" + e.dateCaptured + "-" + e.id.slice(-4) + ".jpg";
       files.push(new File([dataUrlToBlob(p)], name, {type: "image/jpeg"}));
+      const cid = cevapIdOf(e);
+      const cp = cid ? await loadPhoto(cid) : null;
+      if(cp) files.push(new File([dataUrlToBlob(cp)], name.replace(/\.jpg$/, "-cevap.jpg"), {type: "image/jpeg"}));
     }
     if(btn) btn.disabled = false;
     if(!files.length){
